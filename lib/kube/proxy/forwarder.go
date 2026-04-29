@@ -462,7 +462,8 @@ type authContext struct {
 	metaResource metaResource
 
 	// kubeServers are the registered agents for the kubernetes cluster the request
-	// is targeted to.
+	// is targeted to. After a scoped authorization, this list will be reduced to the
+	// spcific kube server used to authorize the request.
 	kubeServers []types.KubeServer
 
 	// isLocalKubernetesCluster is true if the target cluster is served by this teleport service.
@@ -589,6 +590,9 @@ func (f *Forwarder) authenticate(req *http.Request) (*authContext, error) {
 	if err != nil {
 		f.log.WarnContext(ctx, "Unable to setup context", "error", err)
 		if trace.IsAccessDenied(err) {
+			if errors.Is(err, errAmbiguousCluster) {
+				return nil, trace.Wrap(err)
+			}
 			return nil, trace.AccessDenied("%s", accessDeniedMsg)
 		}
 		return nil, trace.Wrap(err)
@@ -793,6 +797,8 @@ func (f *Forwarder) formatStatusResponseError(rw http.ResponseWriter, respErr er
 	}
 }
 
+var errAmbiguousCluster = &trace.AccessDeniedError{Message: "could not disambiguate between two or more scoped kube servers, please login with scoped credentials"}
+
 func (f *Forwarder) setupContext(
 	ctx context.Context,
 	scopedCtx *authz.ScopedContext,
@@ -829,6 +835,10 @@ func (f *Forwarder) setupContext(
 	)
 
 	kubeCluster := identity.KubernetesCluster
+	unscopedCtx, isUnscoped := scopedCtx.UnscopedContext()
+	// aliasing to isScoped because it's a bit easier to reason about
+	isScoped := !isUnscoped
+
 	// Only check k8s principals for local clusters.
 	//
 	// For remote clusters, everything will be remapped to new roles on the
@@ -837,6 +847,21 @@ func (f *Forwarder) setupContext(
 		kubeServers, err = f.getKubernetesServersForKubeCluster(ctx, kubeCluster)
 		if err != nil || len(kubeServers) == 0 {
 			return nil, trace.NotFound("Kubernetes cluster %q not found", kubeCluster)
+		}
+
+		if !isScoped {
+			// If the calling identity is not scoped but there are multiple kube servers present in different scopes
+			// (e.g. when running in Proxy mode) we won't be able to disambiguate between them. In that case, we
+			// should return an error suggesting that the user logs in with scoped credentials
+			var foundScope string
+			for i, ks := range kubeServers {
+				switch {
+				case i == 0:
+					foundScope = ks.GetScope()
+				case ks.GetScope() != foundScope:
+					return nil, trace.Wrap(errAmbiguousCluster)
+				}
+			}
 		}
 	}
 	isLocalKubernetesCluster := f.isLocalKubeCluster(isRemoteCluster, kubeCluster)
@@ -868,8 +893,7 @@ func (f *Forwarder) setupContext(
 	// grant access.
 	sessionTTL := time.Hour
 	clientIdleTimeout := netConfig.GetClientIdleTimeout()
-	unscopedCtx, isUnscoped := scopedCtx.UnscopedContext()
-	if isUnscoped {
+	if !isScoped {
 		sessionTTL = unscopedCtx.Checker.AdjustSessionTTL(sessionTTL)
 		clientIdleTimeout = unscopedCtx.Checker.AdjustClientIdleTimeout(clientIdleTimeout)
 	}
@@ -1008,6 +1032,8 @@ type kubeAccessDetails struct {
 	clusterLabels map[string]string
 	// kubeCluster is the local kube cluster we're granting access to
 	kubeCluster types.KubeCluster
+	// authorizedKubeServer is the specific kube server used to authorize access to the kubeCluster.
+	authorizedKubeServer *types.KubeServer
 	// checker is the scoped access checker that permitted access to this
 	// kubeAccessDetails
 	checker *services.ScopedAccessChecker
@@ -1085,11 +1111,12 @@ func (f *Forwarder) getKubeAccessDetails(
 		}
 
 		return kubeAccessDetails{
-			kubeGroups:    groups,
-			kubeUsers:     users,
-			clusterLabels: labels,
-			kubeCluster:   c,
-			checker:       checker,
+			kubeGroups:           groups,
+			kubeUsers:            users,
+			clusterLabels:        labels,
+			kubeCluster:          c,
+			checker:              checker,
+			authorizedKubeServer: &s,
 		}, nil
 
 	}
@@ -1125,8 +1152,11 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 	defer span.End()
 
 	unscopedCtx, isUnscoped := actx.UnscopedContext()
+	// aliasing to isScoped because it's a bit easier to reason about
+	isScoped := !isUnscoped
+
 	if actx.teleportCluster.isRemote {
-		if !isUnscoped {
+		if isScoped {
 			return trace.Wrap(services.ErrScopedIdentity, "remote cluster unsupported")
 		}
 		// Authorization for a remote kube cluster will happen on the remote
@@ -1137,7 +1167,7 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 		return nil
 	}
 	if actx.kubeClusterName == "" {
-		if !isUnscoped {
+		if isScoped {
 			return trace.Wrap(services.ErrScopedIdentity, "unknown kube cluster cannot skip authZ for scoped identities")
 		}
 		// This should only happen for remote clusters (filtered above), but
@@ -1202,7 +1232,7 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 		if errors.Is(err, errImplicitDeny) {
 			// we should only skip authZ for unscoped, proxy-based kube clusters
 			if actx.kubeClusterName == f.cfg.ClusterName {
-				if !isUnscoped {
+				if isScoped {
 					return trace.Wrap(services.ErrScopedIdentity, "proxy-based kube clusters cannot skip authZ for scoped identities")
 				}
 				f.log.DebugContext(ctx, "Skipping authorization for proxy-based kubernetes cluster",
@@ -1224,6 +1254,13 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 	actx.kubeUsers = set.New(kubeUsers...)
 	actx.kubeGroups = set.New(kubeGroups...)
 	actx.kubeCluster = kubeAccessDetails.kubeCluster
+	if isScoped {
+		// scoped identities should always be forced to route to the kube server they authorized with.
+		//
+		// TODO(eriktate/scopes): once dynamic cluster registration supports scopes, we may want to
+		// relax this restriction and instead include any kube server that passes auth checks
+		actx.kubeServers = []types.KubeServer{*kubeAccessDetails.authorizedKubeServer}
+	}
 	actx.kubeClusterLabels = kubeAccessDetails.clusterLabels
 	// cache the access checker for later decisions
 	actx.checker = kubeAccessDetails.checker
