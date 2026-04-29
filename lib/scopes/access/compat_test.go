@@ -236,6 +236,8 @@ func baseScopedRole() *scopedaccessv1.ScopedRole {
 	}
 }
 
+func ptr[T any](v T) *T { return &v }
+
 // TestClientIdleTimeoutNotInClassicRole verifies that ScopedRoleToRole does not populate ClientIdleTimeout
 // in the classic role options. Per the scoped role design, client_idle_timeout is read directly from the
 // appropriate protocol block on the scoped role, which does not have a direct classic role equivalent.
@@ -256,9 +258,8 @@ func TestClientIdleTimeoutNotInClassicRole(t *testing.T) {
 func TestX11ForwardingNotInClassicRole(t *testing.T) {
 	t.Parallel()
 
-	boolPtr := func(v bool) *bool { return &v }
 	sr := baseScopedRole()
-	sr.Spec.Ssh.PermitX11Forwarding = boolPtr(true)
+	sr.Spec.Ssh.PermitX11Forwarding = ptr(true)
 
 	role, err := ScopedRoleToRole(sr, "/foo/bar")
 	require.NoError(t, err)
@@ -268,9 +269,8 @@ func TestX11ForwardingNotInClassicRole(t *testing.T) {
 func TestForwardAgentNotInClassicRole(t *testing.T) {
 	t.Parallel()
 
-	boolPtr := func(v bool) *bool { return &v }
 	sr := baseScopedRole()
-	sr.Spec.Ssh.ForwardAgent = boolPtr(true)
+	sr.Spec.Ssh.ForwardAgent = ptr(true)
 
 	role, err := ScopedRoleToRole(sr, "/foo/bar")
 	require.NoError(t, err)
@@ -280,9 +280,8 @@ func TestForwardAgentNotInClassicRole(t *testing.T) {
 func TestMaxSessionsNotInClassicRole(t *testing.T) {
 	t.Parallel()
 
-	int64Ptr := func(v int64) *int64 { return &v }
 	sr := baseScopedRole()
-	sr.Spec.Ssh.MaxSessions = int64Ptr(10)
+	sr.Spec.Ssh.MaxSessions = ptr(int64(10))
 
 	role, err := ScopedRoleToRole(sr, "/foo/bar")
 	require.NoError(t, err)
@@ -292,11 +291,10 @@ func TestMaxSessionsNotInClassicRole(t *testing.T) {
 func TestSSHPortForwardingNotInClassicRole(t *testing.T) {
 	t.Parallel()
 
-	boolPtr := func(v bool) *bool { return &v }
 	sr := baseScopedRole()
 	sr.Spec.Ssh.PortForwarding = &scopedaccessv1.SSHPortForwarding{
-		Local:  &scopedaccessv1.SSHLocalPortForwarding{Enabled: boolPtr(false)},
-		Remote: &scopedaccessv1.SSHRemotePortForwarding{Enabled: boolPtr(false)},
+		Local:  &scopedaccessv1.SSHLocalPortForwarding{Enabled: ptr(false)},
+		Remote: &scopedaccessv1.SSHRemotePortForwarding{Enabled: ptr(false)},
 	}
 
 	role, err := ScopedRoleToRole(sr, "/foo/bar")
@@ -320,9 +318,8 @@ func TestHostUserCreationNotInClassicRole(t *testing.T) {
 func TestSSHFileCopyNotInClassicRole(t *testing.T) {
 	t.Parallel()
 
-	boolPtr := func(v bool) *bool { return &v }
 	sr := baseScopedRole()
-	sr.Spec.Ssh.FileCopy = boolPtr(false)
+	sr.Spec.Ssh.FileCopy = ptr(false)
 
 	role, err := ScopedRoleToRole(sr, "/foo/bar")
 	require.NoError(t, err)
@@ -332,12 +329,11 @@ func TestSSHFileCopyNotInClassicRole(t *testing.T) {
 func TestEnhancedRecordingNotInClassicRole(t *testing.T) {
 	t.Parallel()
 
-	boolPtr := func(v bool) *bool { return &v }
 	sr := baseScopedRole()
 	sr.Spec.Ssh.EnhancedRecording = &scopedaccessv1.EnhancedRecording{
-		Command: boolPtr(true),
-		Network: boolPtr(true),
-		Disk:    boolPtr(true),
+		Command: ptr(true),
+		Network: ptr(true),
+		Disk:    ptr(true),
 	}
 
 	role, err := ScopedRoleToRole(sr, "/foo/bar")
@@ -349,10 +345,9 @@ func TestEnhancedRecordingNotInClassicRole(t *testing.T) {
 func TestSessionRecordingNotInClassicRole(t *testing.T) {
 	t.Parallel()
 
-	boolPtr := func(v bool) *bool { return &v }
 	sr := baseScopedRole()
-	sr.Spec.Ssh.SessionRecordingMode = &scopedaccessv1.SessionRecording{
-		Strict: boolPtr(true),
+	sr.Spec.Ssh.SessionRecording = &scopedaccessv1.SessionRecording{
+		Mode: string(constants.SessionRecordingModeBestEffort),
 	}
 
 	role, err := ScopedRoleToRole(sr, "/foo/bar")

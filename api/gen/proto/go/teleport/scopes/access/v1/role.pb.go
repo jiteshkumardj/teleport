@@ -231,11 +231,11 @@ type ScopedRoleDefaults struct {
 	// ClientIdleTimeout sets the default idle timeout for access sessions across all protocols
 	// that do not specify their own value. Must be a valid Go duration string (e.g. "30m", "1h").
 	ClientIdleTimeout string `protobuf:"bytes,1,opt,name=client_idle_timeout,json=clientIdleTimeout,proto3" json:"client_idle_timeout,omitempty"`
-	// SessionRecordingMode configures the session recording strategy for all protocols that don't
+	// SessionRecording configures the session recording strategy for all protocols that don't
 	// explicitly set their session recording mode.
-	SessionRecordingMode *SessionRecording `protobuf:"bytes,2,opt,name=session_recording_mode,json=sessionRecordingMode,proto3" json:"session_recording_mode,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	SessionRecording *SessionRecording `protobuf:"bytes,2,opt,name=session_recording,json=sessionRecording,proto3" json:"session_recording,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ScopedRoleDefaults) Reset() {
@@ -275,9 +275,9 @@ func (x *ScopedRoleDefaults) GetClientIdleTimeout() string {
 	return ""
 }
 
-func (x *ScopedRoleDefaults) GetSessionRecordingMode() *SessionRecording {
+func (x *ScopedRoleDefaults) GetSessionRecording() *SessionRecording {
 	if x != nil {
-		return x.SessionRecordingMode
+		return x.SessionRecording
 	}
 	return nil
 }
@@ -314,12 +314,12 @@ type ScopedRoleSSH struct {
 	// FileCopy indicates whether remote file operations via SCP or SFTP are allowed
 	// over an SSH session. It defaults to allowing the user to download and upload files by default.
 	FileCopy *bool `protobuf:"varint,11,opt,name=file_copy,json=fileCopy,proto3,oneof" json:"file_copy,omitempty"`
-	// EnhancedRecording is the list of BPF events to record for enhanced session recording.
+	// EnhancedRecording is the set of BPF events to record for enhanced session recording.
 	EnhancedRecording *EnhancedRecording `protobuf:"bytes,12,opt,name=enhanced_recording,json=enhancedRecording,proto3" json:"enhanced_recording,omitempty"`
-	// SessionRecordingMode configures the session recording strategy for SSH sessions.
-	SessionRecordingMode *SessionRecording `protobuf:"bytes,13,opt,name=session_recording_mode,json=sessionRecordingMode,proto3" json:"session_recording_mode,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// SessionRecording configures the session recording strategy for SSH sessions.
+	SessionRecording *SessionRecording `protobuf:"bytes,13,opt,name=session_recording,json=sessionRecording,proto3" json:"session_recording,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ScopedRoleSSH) Reset() {
@@ -429,9 +429,9 @@ func (x *ScopedRoleSSH) GetEnhancedRecording() *EnhancedRecording {
 	return nil
 }
 
-func (x *ScopedRoleSSH) GetSessionRecordingMode() *SessionRecording {
+func (x *ScopedRoleSSH) GetSessionRecording() *SessionRecording {
 	if x != nil {
-		return x.SessionRecordingMode
+		return x.SessionRecording
 	}
 	return nil
 }
@@ -847,9 +847,8 @@ func (x *EnhancedRecording) GetDisk() bool {
 // SessionRecording sets the session recording behavior.
 type SessionRecording struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Strict: if true, any failure to record a session will terminate it. If unset or false, failures
-	// are best-effort and the session continues with recording disabled.
-	Strict        *bool `protobuf:"varint,1,opt,name=strict,proto3,oneof" json:"strict,omitempty"`
+	// Mode sets the session recording mode. Allowed values: strict | best_effort.
+	Mode          string `protobuf:"bytes,1,opt,name=mode,proto3" json:"mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -884,11 +883,11 @@ func (*SessionRecording) Descriptor() ([]byte, []int) {
 	return file_teleport_scopes_access_v1_role_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *SessionRecording) GetStrict() bool {
-	if x != nil && x.Strict != nil {
-		return *x.Strict
+func (x *SessionRecording) GetMode() string {
+	if x != nil {
+		return x.Mode
 	}
-	return false
+	return ""
 }
 
 var File_teleport_scopes_access_v1_role_proto protoreflect.FileDescriptor
@@ -909,10 +908,10 @@ const file_teleport_scopes_access_v1_role_proto_rawDesc = "" +
 	"\bdefaults\x18\x05 \x01(\v2-.teleport.scopes.access.v1.ScopedRoleDefaultsR\bdefaults\x12;\n" +
 	"\x05rules\x18\x06 \x03(\v2%.teleport.scopes.access.v1.ScopedRuleR\x05rules\x12:\n" +
 	"\x03ssh\x18\a \x01(\v2(.teleport.scopes.access.v1.ScopedRoleSSHR\x03ssh\x12=\n" +
-	"\x04kube\x18\b \x01(\v2).teleport.scopes.access.v1.ScopedRoleKubeR\x04kubeJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\x05allowR\aoptions\"\xa7\x01\n" +
+	"\x04kube\x18\b \x01(\v2).teleport.scopes.access.v1.ScopedRoleKubeR\x04kubeJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\x05allowR\aoptions\"\x9e\x01\n" +
 	"\x12ScopedRoleDefaults\x12.\n" +
-	"\x13client_idle_timeout\x18\x01 \x01(\tR\x11clientIdleTimeout\x12a\n" +
-	"\x16session_recording_mode\x18\x02 \x01(\v2+.teleport.scopes.access.v1.SessionRecordingR\x14sessionRecordingMode\"\x94\x06\n" +
+	"\x13client_idle_timeout\x18\x01 \x01(\tR\x11clientIdleTimeout\x12X\n" +
+	"\x11session_recording\x18\x02 \x01(\v2+.teleport.scopes.access.v1.SessionRecordingR\x10sessionRecording\"\x8b\x06\n" +
 	"\rScopedRoleSSH\x12\x16\n" +
 	"\x06logins\x18\x01 \x03(\tR\x06logins\x120\n" +
 	"\x06labels\x18\x02 \x03(\v2\x18.teleport.label.v1.LabelR\x06labels\x12.\n" +
@@ -925,8 +924,8 @@ const file_teleport_scopes_access_v1_role_proto_rawDesc = "" +
 	"\fhost_sudoers\x18\n" +
 	" \x03(\tR\vhostSudoers\x12 \n" +
 	"\tfile_copy\x18\v \x01(\bH\x03R\bfileCopy\x88\x01\x01\x12[\n" +
-	"\x12enhanced_recording\x18\f \x01(\v2,.teleport.scopes.access.v1.EnhancedRecordingR\x11enhancedRecording\x12a\n" +
-	"\x16session_recording_mode\x18\r \x01(\v2+.teleport.scopes.access.v1.SessionRecordingR\x14sessionRecordingModeB\x18\n" +
+	"\x12enhanced_recording\x18\f \x01(\v2,.teleport.scopes.access.v1.EnhancedRecordingR\x11enhancedRecording\x12X\n" +
+	"\x11session_recording\x18\r \x01(\v2+.teleport.scopes.access.v1.SessionRecordingR\x10sessionRecordingB\x18\n" +
 	"\x16_permit_x11_forwardingB\x10\n" +
 	"\x0e_forward_agentB\x0f\n" +
 	"\r_max_sessionsB\f\n" +
@@ -964,10 +963,9 @@ const file_teleport_scopes_access_v1_role_proto_rawDesc = "" +
 	"\b_commandB\n" +
 	"\n" +
 	"\b_networkB\a\n" +
-	"\x05_disk\":\n" +
-	"\x10SessionRecording\x12\x1b\n" +
-	"\x06strict\x18\x01 \x01(\bH\x00R\x06strict\x88\x01\x01B\t\n" +
-	"\a_strictBWZUgithub.com/gravitational/teleport/api/gen/proto/go/teleport/scopes/access/v1;accessv1b\x06proto3"
+	"\x05_disk\"&\n" +
+	"\x10SessionRecording\x12\x12\n" +
+	"\x04mode\x18\x01 \x01(\tR\x04modeBWZUgithub.com/gravitational/teleport/api/gen/proto/go/teleport/scopes/access/v1;accessv1b\x06proto3"
 
 var (
 	file_teleport_scopes_access_v1_role_proto_rawDescOnce sync.Once
@@ -1005,12 +1003,12 @@ var file_teleport_scopes_access_v1_role_proto_depIdxs = []int32{
 	5,  // 3: teleport.scopes.access.v1.ScopedRoleSpec.rules:type_name -> teleport.scopes.access.v1.ScopedRule
 	3,  // 4: teleport.scopes.access.v1.ScopedRoleSpec.ssh:type_name -> teleport.scopes.access.v1.ScopedRoleSSH
 	4,  // 5: teleport.scopes.access.v1.ScopedRoleSpec.kube:type_name -> teleport.scopes.access.v1.ScopedRoleKube
-	11, // 6: teleport.scopes.access.v1.ScopedRoleDefaults.session_recording_mode:type_name -> teleport.scopes.access.v1.SessionRecording
+	11, // 6: teleport.scopes.access.v1.ScopedRoleDefaults.session_recording:type_name -> teleport.scopes.access.v1.SessionRecording
 	13, // 7: teleport.scopes.access.v1.ScopedRoleSSH.labels:type_name -> teleport.label.v1.Label
 	6,  // 8: teleport.scopes.access.v1.ScopedRoleSSH.port_forwarding:type_name -> teleport.scopes.access.v1.SSHPortForwarding
 	9,  // 9: teleport.scopes.access.v1.ScopedRoleSSH.host_user_creation:type_name -> teleport.scopes.access.v1.CreateHostUser
 	10, // 10: teleport.scopes.access.v1.ScopedRoleSSH.enhanced_recording:type_name -> teleport.scopes.access.v1.EnhancedRecording
-	11, // 11: teleport.scopes.access.v1.ScopedRoleSSH.session_recording_mode:type_name -> teleport.scopes.access.v1.SessionRecording
+	11, // 11: teleport.scopes.access.v1.ScopedRoleSSH.session_recording:type_name -> teleport.scopes.access.v1.SessionRecording
 	13, // 12: teleport.scopes.access.v1.ScopedRoleKube.labels:type_name -> teleport.label.v1.Label
 	7,  // 13: teleport.scopes.access.v1.SSHPortForwarding.local:type_name -> teleport.scopes.access.v1.SSHLocalPortForwarding
 	8,  // 14: teleport.scopes.access.v1.SSHPortForwarding.remote:type_name -> teleport.scopes.access.v1.SSHRemotePortForwarding
@@ -1030,7 +1028,6 @@ func file_teleport_scopes_access_v1_role_proto_init() {
 	file_teleport_scopes_access_v1_role_proto_msgTypes[7].OneofWrappers = []any{}
 	file_teleport_scopes_access_v1_role_proto_msgTypes[8].OneofWrappers = []any{}
 	file_teleport_scopes_access_v1_role_proto_msgTypes[10].OneofWrappers = []any{}
-	file_teleport_scopes_access_v1_role_proto_msgTypes[11].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -523,8 +523,8 @@ func TestSSHAccessCheckerSessionRecordingMode(t *testing.T) {
 			name: "ssh strict",
 			spec: &scopedaccessv1.ScopedRoleSpec{
 				Ssh: &scopedaccessv1.ScopedRoleSSH{
-					SessionRecordingMode: &scopedaccessv1.SessionRecording{
-						Strict: ptr(true),
+					SessionRecording: &scopedaccessv1.SessionRecording{
+						Mode: string(constants.SessionRecordingModeStrict),
 					},
 				},
 			},
@@ -534,8 +534,8 @@ func TestSSHAccessCheckerSessionRecordingMode(t *testing.T) {
 			name: "defaults used when ssh unset",
 			spec: &scopedaccessv1.ScopedRoleSpec{
 				Defaults: &scopedaccessv1.ScopedRoleDefaults{
-					SessionRecordingMode: &scopedaccessv1.SessionRecording{
-						Strict: ptr(true),
+					SessionRecording: &scopedaccessv1.SessionRecording{
+						Mode: string(constants.SessionRecordingModeStrict),
 					},
 				},
 			},
@@ -545,13 +545,13 @@ func TestSSHAccessCheckerSessionRecordingMode(t *testing.T) {
 			name: "ssh overrides defaults",
 			spec: &scopedaccessv1.ScopedRoleSpec{
 				Defaults: &scopedaccessv1.ScopedRoleDefaults{
-					SessionRecordingMode: &scopedaccessv1.SessionRecording{
-						Strict: ptr(true),
+					SessionRecording: &scopedaccessv1.SessionRecording{
+						Mode: string(constants.SessionRecordingModeBestEffort),
 					},
 				},
 				Ssh: &scopedaccessv1.ScopedRoleSSH{
-					SessionRecordingMode: &scopedaccessv1.SessionRecording{
-						Strict: ptr(false),
+					SessionRecording: &scopedaccessv1.SessionRecording{
+						Mode: string(constants.SessionRecordingModeBestEffort),
 					},
 				},
 			},

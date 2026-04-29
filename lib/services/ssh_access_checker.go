@@ -93,12 +93,12 @@ func (c *SSHAccessChecker) SessionRecordingMode() constants.SessionRecordingMode
 	if !c.checker.isScoped() {
 		return c.checker.unscopedChecker.SessionRecordingMode(constants.SessionRecordingServiceSSH)
 	}
-	mode := c.checker.role.GetSpec().GetSsh().GetSessionRecordingMode()
-	if mode == nil {
-		mode = c.checker.role.GetSpec().GetDefaults().GetSessionRecordingMode()
+	sr := c.checker.role.GetSpec().GetSsh().GetSessionRecording()
+	if sr == nil {
+		sr = c.checker.role.GetSpec().GetDefaults().GetSessionRecording()
 	}
-	if mode.GetStrict() {
-		return constants.SessionRecordingModeStrict
+	if sr.GetMode() != "" {
+		return constants.SessionRecordingMode(sr.GetMode())
 	}
 	return constants.SessionRecordingModeBestEffort
 }
@@ -180,7 +180,6 @@ func (c *SSHAccessChecker) EnhancedRecordingSet() map[string]bool {
 	}
 	if events.GetNetwork() {
 		m[constants.EnhancedRecordingNetwork] = true
-
 	}
 	return m
 }

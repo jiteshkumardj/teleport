@@ -86,9 +86,9 @@ message ScopedRoleDefaults {
   // that do not specify their own value. Must be a valid Go duration string (e.g. "30m", "1h").
   string client_idle_timeout = 1;
 
-  // SessionRecordingMode configures the session recording strategy for all protocols that don't
+  // SessionRecording configures the session recording strategy for all protocols that don't
   // explicitly set their session recording mode.
-  SessionRecording session_recording_mode = 2;
+  SessionRecording session_recording = 2;
 }
 
 // ScopedRoleSSH groups all scoped role fields relevant to SSH access. Fields within the SSH block
@@ -134,8 +134,8 @@ message ScopedRoleSSH {
   // EnhancedRecording is the set of BPF events to record for enhanced session recording.
   EnhancedRecording enhanced_recording = 12;
 
-  // SessionRecordingMode configures the session recording strategy for SSH sessions.
-  SessionRecording session_recording_mode = 13;
+  // SessionRecording configures the session recording strategy for SSH sessions.
+  SessionRecording session_recording = 13;
 }
 
 // The group of all scoped role fields relevant to kube access. Fields within the kube block
@@ -213,7 +213,6 @@ message EnhancedRecording {
 
 // SessionRecording sets the session recording behavior.
 message SessionRecording {
-  // Strict: if true, any failure to record a session will terminate it. If unset or false, failures
-  // are best-effort and the session continues with recording disabled.
-  optional bool strict = 1;
+  // Mode sets the session recording mode. Allowed values: strict | best_effort.
+  string mode = 1;
 }
