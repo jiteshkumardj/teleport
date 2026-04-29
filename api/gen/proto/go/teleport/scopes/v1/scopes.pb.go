@@ -328,6 +328,74 @@ func (x *PinnedAssignments) GetRoles() []string {
 	return nil
 }
 
+// AgentPin identifies an agent certificate as being "pinned" to a target scope and encodes the agent's
+// system roles. Pinning constrains the agent's access to resources within the pinned scope and its descendants,
+// regardless of what the agent's system roles would otherwise permit.
+type AgentPin struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// scope is the scope that the agent is pinned to.
+	Scope string `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	// system_role is the primary system role of the agent. For per-service certs this is the only role
+	// (e.g. Node, Proxy, etc). For instance certs, this is the Instance system role.
+	SystemRole string `protobuf:"bytes,2,opt,name=system_role,json=systemRole,proto3" json:"system_role,omitempty"`
+	// additional_system_roles are additional system roles held by the agent. Only populated for instance certs,
+	// where additional_system_roles holds the actual service roles (Node, Proxy, etc.) while system_role is Instance.
+	AdditionalSystemRoles []string `protobuf:"bytes,3,rep,name=additional_system_roles,json=additionalSystemRoles,proto3" json:"additional_system_roles,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *AgentPin) Reset() {
+	*x = AgentPin{}
+	mi := &file_teleport_scopes_v1_scopes_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentPin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentPin) ProtoMessage() {}
+
+func (x *AgentPin) ProtoReflect() protoreflect.Message {
+	mi := &file_teleport_scopes_v1_scopes_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentPin.ProtoReflect.Descriptor instead.
+func (*AgentPin) Descriptor() ([]byte, []int) {
+	return file_teleport_scopes_v1_scopes_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *AgentPin) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *AgentPin) GetSystemRole() string {
+	if x != nil {
+		return x.SystemRole
+	}
+	return ""
+}
+
+func (x *AgentPin) GetAdditionalSystemRoles() []string {
+	if x != nil {
+		return x.AdditionalSystemRoles
+	}
+	return nil
+}
+
 // Filter is a query parameter that matches other scopes based on a specified scope and mode. Used for
 // filtering resources that are subject to or policies that apply to a given scope.
 type Filter struct {
@@ -342,7 +410,7 @@ type Filter struct {
 
 func (x *Filter) Reset() {
 	*x = Filter{}
-	mi := &file_teleport_scopes_v1_scopes_proto_msgTypes[4]
+	mi := &file_teleport_scopes_v1_scopes_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -354,7 +422,7 @@ func (x *Filter) String() string {
 func (*Filter) ProtoMessage() {}
 
 func (x *Filter) ProtoReflect() protoreflect.Message {
-	mi := &file_teleport_scopes_v1_scopes_proto_msgTypes[4]
+	mi := &file_teleport_scopes_v1_scopes_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -367,7 +435,7 @@ func (x *Filter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Filter.ProtoReflect.Descriptor instead.
 func (*Filter) Descriptor() ([]byte, []int) {
-	return file_teleport_scopes_v1_scopes_proto_rawDescGZIP(), []int{4}
+	return file_teleport_scopes_v1_scopes_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Filter) GetScope() string {
@@ -409,7 +477,12 @@ const file_teleport_scopes_v1_scopes_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x122\n" +
 	"\x05value\x18\x02 \x01(\v2\x1c.teleport.scopes.v1.RoleNodeR\x05value:\x028\x01\")\n" +
 	"\x11PinnedAssignments\x12\x14\n" +
-	"\x05roles\x18\x01 \x03(\tR\x05roles\"L\n" +
+	"\x05roles\x18\x01 \x03(\tR\x05roles\"y\n" +
+	"\bAgentPin\x12\x14\n" +
+	"\x05scope\x18\x01 \x01(\tR\x05scope\x12\x1f\n" +
+	"\vsystem_role\x18\x02 \x01(\tR\n" +
+	"systemRole\x126\n" +
+	"\x17additional_system_roles\x18\x03 \x03(\tR\x15additionalSystemRoles\"L\n" +
 	"\x06Filter\x12\x14\n" +
 	"\x05scope\x18\x01 \x01(\tR\x05scope\x12,\n" +
 	"\x04mode\x18\x02 \x01(\x0e2\x18.teleport.scopes.v1.ModeR\x04mode*h\n" +
@@ -431,24 +504,25 @@ func file_teleport_scopes_v1_scopes_proto_rawDescGZIP() []byte {
 }
 
 var file_teleport_scopes_v1_scopes_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_teleport_scopes_v1_scopes_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_teleport_scopes_v1_scopes_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_teleport_scopes_v1_scopes_proto_goTypes = []any{
 	(Mode)(0),                 // 0: teleport.scopes.v1.Mode
 	(*Pin)(nil),               // 1: teleport.scopes.v1.Pin
 	(*AssignmentNode)(nil),    // 2: teleport.scopes.v1.AssignmentNode
 	(*RoleNode)(nil),          // 3: teleport.scopes.v1.RoleNode
 	(*PinnedAssignments)(nil), // 4: teleport.scopes.v1.PinnedAssignments
-	(*Filter)(nil),            // 5: teleport.scopes.v1.Filter
-	nil,                       // 6: teleport.scopes.v1.Pin.AssignmentsEntry
-	nil,                       // 7: teleport.scopes.v1.AssignmentNode.ChildrenEntry
-	nil,                       // 8: teleport.scopes.v1.RoleNode.ChildrenEntry
+	(*AgentPin)(nil),          // 5: teleport.scopes.v1.AgentPin
+	(*Filter)(nil),            // 6: teleport.scopes.v1.Filter
+	nil,                       // 7: teleport.scopes.v1.Pin.AssignmentsEntry
+	nil,                       // 8: teleport.scopes.v1.AssignmentNode.ChildrenEntry
+	nil,                       // 9: teleport.scopes.v1.RoleNode.ChildrenEntry
 }
 var file_teleport_scopes_v1_scopes_proto_depIdxs = []int32{
-	6, // 0: teleport.scopes.v1.Pin.assignments:type_name -> teleport.scopes.v1.Pin.AssignmentsEntry
+	7, // 0: teleport.scopes.v1.Pin.assignments:type_name -> teleport.scopes.v1.Pin.AssignmentsEntry
 	2, // 1: teleport.scopes.v1.Pin.assignment_tree:type_name -> teleport.scopes.v1.AssignmentNode
-	7, // 2: teleport.scopes.v1.AssignmentNode.children:type_name -> teleport.scopes.v1.AssignmentNode.ChildrenEntry
+	8, // 2: teleport.scopes.v1.AssignmentNode.children:type_name -> teleport.scopes.v1.AssignmentNode.ChildrenEntry
 	3, // 3: teleport.scopes.v1.AssignmentNode.role_tree:type_name -> teleport.scopes.v1.RoleNode
-	8, // 4: teleport.scopes.v1.RoleNode.children:type_name -> teleport.scopes.v1.RoleNode.ChildrenEntry
+	9, // 4: teleport.scopes.v1.RoleNode.children:type_name -> teleport.scopes.v1.RoleNode.ChildrenEntry
 	0, // 5: teleport.scopes.v1.Filter.mode:type_name -> teleport.scopes.v1.Mode
 	4, // 6: teleport.scopes.v1.Pin.AssignmentsEntry.value:type_name -> teleport.scopes.v1.PinnedAssignments
 	2, // 7: teleport.scopes.v1.AssignmentNode.ChildrenEntry.value:type_name -> teleport.scopes.v1.AssignmentNode
@@ -471,7 +545,7 @@ func file_teleport_scopes_v1_scopes_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_teleport_scopes_v1_scopes_proto_rawDesc), len(file_teleport_scopes_v1_scopes_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -188,6 +188,102 @@ func TestEncodeDecodeErrors(t *testing.T) {
 	})
 }
 
+// TestEncodeDecodeAgentPin tests that encoding and then decoding an AgentPin returns the original pin.
+func TestEncodeDecodeAgentPin(t *testing.T) {
+	t.Parallel()
+
+	tts := []struct {
+		name string
+		pin  *scopesv1.AgentPin
+	}{
+		{
+			name: "scope and system role only",
+			pin: &scopesv1.AgentPin{
+				Scope:      "/foo",
+				SystemRole: "Node",
+			},
+		},
+		{
+			name: "with additional system roles",
+			pin: &scopesv1.AgentPin{
+				Scope:                 "/staging/west",
+				SystemRole:            "Instance",
+				AdditionalSystemRoles: []string{"Node", "Proxy", "KubeProxy"},
+			},
+		},
+	}
+
+	for _, tt := range tts {
+		t.Run(tt.name, func(t *testing.T) {
+			encoded, err := EncodeAgentPin(tt.pin)
+			require.NoError(t, err)
+			require.NotEmpty(t, encoded)
+
+			decoded, err := DecodeAgentPin(encoded)
+			require.NoError(t, err)
+			require.NotNil(t, decoded)
+
+			require.Empty(t, cmp.Diff(tt.pin, decoded, protocmp.Transform()))
+		})
+	}
+}
+
+// TestDecodeAgentPinKnown verifies that DecodeAgentPin correctly handles known literal encodings.
+// Keeping literal strings here serves two purposes: it confirms the encoding is human-readable JSON
+// (not base64/binary), and it acts as a cross-version compatibility guard — future changes to the
+// encoding must continue to decode these literals correctly or explicitly update them.
+func TestDecodeAgentPinKnown(t *testing.T) {
+	t.Parallel()
+
+	tts := []struct {
+		name    string
+		encoded string
+		expect  *scopesv1.AgentPin
+	}{
+		{
+			name:    "scope and system role only",
+			encoded: `{"scope":"/foo","systemRole":"Node"}`,
+			expect: &scopesv1.AgentPin{
+				Scope:      "/foo",
+				SystemRole: "Node",
+			},
+		},
+		{
+			name:    "with additional system roles",
+			encoded: `{"scope":"/staging/west","systemRole":"Instance","additionalSystemRoles":["Node","Proxy","KubeProxy"]}`,
+			expect: &scopesv1.AgentPin{
+				Scope:                 "/staging/west",
+				SystemRole:            "Instance",
+				AdditionalSystemRoles: []string{"Node", "Proxy", "KubeProxy"},
+			},
+		},
+		{
+			// unknown fields must be silently ignored to allow forward-compatible decoding
+			// when a newer control plane issues a pin that an older agent receives.
+			name:    "unknown fields are discarded",
+			encoded: `{"scope":"/foo","systemRole":"Node","future_field":"some_value"}`,
+			expect: &scopesv1.AgentPin{
+				Scope:      "/foo",
+				SystemRole: "Node",
+			},
+		},
+	}
+
+	for _, tt := range tts {
+		t.Run(tt.name, func(t *testing.T) {
+			decoded, err := DecodeAgentPin(tt.encoded)
+			require.NoError(t, err)
+			require.NotNil(t, decoded)
+			require.Empty(t, cmp.Diff(tt.expect, decoded, protocmp.Transform()))
+		})
+	}
+
+	t.Run("empty string returns error", func(t *testing.T) {
+		_, err := DecodeAgentPin("")
+		require.Error(t, err)
+	})
+}
+
 // TestDecodeKnown tests that decoding a known encoding returns the expected Pin. This includes
 // verification that Decode correctly handles json input.  As a rule we don't *need* decode to
 // continue to handle json input as the scopes feature was still highly unstable at the time we

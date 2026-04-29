@@ -153,6 +153,8 @@ type Identity struct {
 	// DelegationSessionID is the identifier of the Delegation Session this
 	// certificate was created for.
 	DelegationSessionID string
+	// AgentScopePin pins a scoped agent to a specific scope and encodes the agent's system roles.
+	AgentScopePin *scopesv1.AgentPin
 	// AgentScope is the scope this identity belongs to.
 	AgentScope string
 	// ImmutableLabelHash is the immutable label hash used to verify
@@ -199,6 +201,14 @@ func (i *Identity) Encode(certFormat string) (*ssh.Certificate, error) {
 
 	if i.ClusterName != "" {
 		cert.Permissions.Extensions[utils.CertExtensionAuthority] = i.ClusterName
+	}
+
+	if i.AgentScopePin != nil {
+		encoded, err := pinning.EncodeAgentPin(i.AgentScopePin)
+		if err != nil {
+			return nil, trace.Errorf("failed to encode agent scope pin for ssh cert: %w", err)
+		}
+		cert.Permissions.Extensions[teleport.CertExtensionAgentScopePin] = encoded
 	}
 
 	if i.AgentScope != "" {
@@ -460,6 +470,14 @@ func DecodeIdentity(cert *ssh.Certificate) (*Identity, error) {
 			return nil, trace.BadParameter("failed to decode value %q for extension %q as scope pin: %v", v, teleport.CertExtensionScopePin, err)
 		}
 		ident.ScopePin = pin
+	}
+
+	if v, ok := takeExtension(teleport.CertExtensionAgentScopePin); ok {
+		pin, err := pinning.DecodeAgentPin(v)
+		if err != nil {
+			return nil, trace.BadParameter("failed to decode value %q for extension %q as agent scope pin: %v", v, teleport.CertExtensionAgentScopePin, err)
+		}
+		ident.AgentScopePin = pin
 	}
 
 	ident.AgentScope = takeValue(teleport.CertExtensionAgentScope)

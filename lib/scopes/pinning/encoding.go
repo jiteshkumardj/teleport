@@ -29,6 +29,28 @@ import (
 	scopesv1 "github.com/gravitational/teleport/api/gen/proto/go/teleport/scopes/v1"
 )
 
+// EncodeAgentPin encodes an AgentPin as a proto JSON string. Unlike scope pins, agent pins are small and
+// stable in size, so we prefer the more human-readable JSON encoding over binary protobuf.
+func EncodeAgentPin(pin *scopesv1.AgentPin) (string, error) {
+	data, err := protojson.Marshal(pin)
+	if err != nil {
+		return "", trace.Wrap(err)
+	}
+	return string(data), nil
+}
+
+// DecodeAgentPin decodes an AgentPin that was encoded by [EncodeAgentPin].
+func DecodeAgentPin(encoded string) (*scopesv1.AgentPin, error) {
+	if encoded == "" {
+		return nil, trace.BadParameter("cannot decode empty agent pin encoding")
+	}
+	var pin scopesv1.AgentPin
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(encoded), &pin); err != nil {
+		return nil, trace.Wrap(err)
+	}
+	return &pin, nil
+}
+
 // Encode encodes the given Scope Pin into its compact encoding. This is the official encoding intended to be used in certificate extensions
 // and other space-constrained contexts. This encoding achieves compatness by a combination of protobuf binary encoding and unpadded urlsafe base64.
 // Contexts that are not space constrained may prefer to use protojson encoding instead for easier debugging.

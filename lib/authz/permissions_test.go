@@ -20,6 +20,7 @@ package authz_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"testing"
@@ -37,6 +38,7 @@ import (
 	"github.com/gravitational/teleport/api/client/proto"
 	"github.com/gravitational/teleport/api/constants"
 	mfav1 "github.com/gravitational/teleport/api/gen/proto/go/teleport/mfa/v1"
+	scopesv1 "github.com/gravitational/teleport/api/gen/proto/go/teleport/scopes/v1"
 	"github.com/gravitational/teleport/api/mfa"
 	"github.com/gravitational/teleport/api/types"
 	apievents "github.com/gravitational/teleport/api/types/events"
@@ -1302,4 +1304,30 @@ func resourceDiff(res1, res2 types.Resource) string {
 	return cmp.Diff(res1, res2,
 		cmpopts.IgnoreFields(types.Metadata{}, "Revision", "Namespace"),
 		cmpopts.EquateEmpty())
+}
+
+// TestAuthorizeScopedBuiltinRoleReturnsErrScopedIdentity verifies that
+// Authorize returns services.ErrScopedIdentity when the request context
+// contains a ScopedBuiltinRole identity, routing the caller to the scoped
+// authorization path instead of the standard authorization path.
+func TestAuthorizeScopedBuiltinRoleReturnsErrScopedIdentity(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	_, _, authorizer := newTestResources(t)
+
+	scopedRole := authz.ScopedBuiltinRole{
+		AgentScopePin: &scopesv1.AgentPin{
+			SystemRole: string(types.RoleNode),
+		},
+		ServerFQDN:  "node-uuid." + clusterName,
+		ClusterName: clusterName,
+		Identity: tlsca.Identity{
+			Username: "node-uuid." + clusterName,
+		},
+	}
+
+	_, err := authorizer.Authorize(authz.ContextWithUser(ctx, scopedRole))
+	require.Error(t, err)
+	require.True(t, errors.Is(err, services.ErrScopedIdentity), "expected ErrScopedIdentity, got: %v", err)
 }

@@ -130,6 +130,12 @@ func PinAppliesToResourceScope(pin *scopesv1.Pin, resourceScope string) bool {
 	return scopes.ScopeOfEffect(pin.GetScope()).AppliesToResourceScope(resourceScope)
 }
 
+// AgentPinAppliesToResourceScope verifies that the given agent pin's scope applies to the given resource scope.
+// Semantically equivalent to [PinAppliesToResourceScope] but operates on an [AgentPin] rather than a [Pin].
+func AgentPinAppliesToResourceScope(pin *scopesv1.AgentPin, resourceScope string) bool {
+	return scopes.ScopeOfEffect(pin.GetScope()).AppliesToResourceScope(resourceScope)
+}
+
 // AssignmentTreeFromMap builds an assignment tree from a nested mapping of the form scopeOfOrigin -> scopeOfEffect -> roles. This is useful
 // for tests as it greatly simplifies the construction of asssignment tree literals, which are difficult and verbose to build by hand. Note that
 // this function does not perform any validation and should not be used to build pins for production use.

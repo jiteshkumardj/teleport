@@ -124,6 +124,9 @@ type Identity struct {
 	// ScopePin is an optional pin that ties the certificate to a specific scope and set of scoped roles. When
 	// set, the Groups field must not be set.
 	ScopePin *scopesv1.Pin
+	// AgentScopePin pins a scoped agent to a specific scope and encodes the agent's system roles. When set,
+	// the Groups field must not be set.
+	AgentScopePin *scopesv1.AgentPin
 	// AgentScope is the scope this identity belongs to.
 	AgentScope string
 	// Impersonator is a username of a user impersonating this user
@@ -432,8 +435,8 @@ func (id *Identity) CheckAndSetDefaults() error {
 	if id.Username == "" {
 		return trace.BadParameter("missing identity username")
 	}
-	if len(id.Groups) == 0 && id.ScopePin == nil {
-		return trace.BadParameter("missing identity groups or scope pin")
+	if len(id.Groups) == 0 && id.ScopePin == nil && id.AgentScopePin == nil {
+		return trace.BadParameter("missing identity groups, scope pin, or agent scope pin")
 	}
 
 	// Set the origin cluster name to the teleport cluster name.
@@ -642,6 +645,10 @@ var (
 	// AgentScopeASN1ExtensionOID is an extension OID that contains the agent scope
 	// used to tie the certificate to a spec
 	AgentScopeASN1ExtensionOID = asn1.ObjectIdentifier{1, 3, 9999, 2, 25}
+
+	// AgentScopePinASN1ExtensionOID is an extension OID that contains the agent scope pin,
+	// encoding the agent's pinned scope and system roles.
+	AgentScopePinASN1ExtensionOID = asn1.ObjectIdentifier{1, 3, 9999, 2, 31}
 
 	// AllowedResourceAccessIDsASN1ExtensionOID is an extension OID used to list the
 	// ResourceAccessIDs which the certificate should be able to grant access to
@@ -1005,6 +1012,18 @@ func (id *Identity) Subject() (pkix.Name, error) {
 			pkix.AttributeTypeAndValue{
 				Type:  ScopePinASN1ExtensionOID,
 				Value: pin,
+			})
+	}
+
+	if id.AgentScopePin != nil {
+		encoded, err := pinning.EncodeAgentPin(id.AgentScopePin)
+		if err != nil {
+			return pkix.Name{}, trace.Errorf("failed to encode agent scope pin: %w", err)
+		}
+		subject.ExtraNames = append(subject.ExtraNames,
+			pkix.AttributeTypeAndValue{
+				Type:  AgentScopePinASN1ExtensionOID,
+				Value: encoded,
 			})
 	}
 
@@ -1382,6 +1401,15 @@ func FromSubject(subject pkix.Name, expires time.Time) (*Identity, error) {
 					return nil, trace.Errorf("failed to decode scope pin: %w", err)
 				}
 				id.ScopePin = pin
+			}
+		case attr.Type.Equal(AgentScopePinASN1ExtensionOID):
+			val, ok := attr.Value.(string)
+			if ok {
+				pin, err := pinning.DecodeAgentPin(val)
+				if err != nil {
+					return nil, trace.Errorf("failed to decode agent scope pin: %w", err)
+				}
+				id.AgentScopePin = pin
 			}
 		case attr.Type.Equal(AgentScopeASN1ExtensionOID):
 			val, ok := attr.Value.(string)

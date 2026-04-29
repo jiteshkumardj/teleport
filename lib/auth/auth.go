@@ -5459,6 +5459,31 @@ func (a *Server) GenerateHostCerts(ctx context.Context, params HostCertsParams) 
 	if err != nil {
 		return nil, trace.Wrap(err)
 	}
+	// When the agent scope pin feature is enabled and this agent joined with a scope, issue
+	// an AgentScopePin cert instead of the legacy AgentScope cert. AgentScopePin certs encode
+	// the agent's scope and system roles in a dedicated extension with an empty Groups field,
+	// providing fail-closed semantics on auth servers that do not understand the extension.
+	// Otherwise fall through to the legacy path which sets Groups and AgentScope as normal.
+	useAgentPin := params.AgentScope != "" && scopes.AgentPinEnabled()
+
+	if req.Role == types.RoleInstance && len(req.SystemRoles) == 0 {
+		return nil, trace.BadParameter("cannot generate instance cert with no system roles")
+	}
+
+	systemRoles := make([]string, 0, len(req.SystemRoles))
+	for _, r := range req.SystemRoles {
+		systemRoles = append(systemRoles, string(r))
+	}
+
+	var agentScopePin *scopesv1.AgentPin
+	if useAgentPin {
+		agentScopePin = &scopesv1.AgentPin{
+			Scope:                 params.AgentScope,
+			SystemRole:            req.Role.String(),
+			AdditionalSystemRoles: systemRoles,
+		}
+	}
+
 	// generate host SSH certificate
 	hostSSHCert, err := a.generateHostCert(ctx, sshca.HostCertificateRequest{
 		CASigner:      caSigner,
@@ -5470,6 +5495,7 @@ func (a *Server) GenerateHostCerts(ctx context.Context, params HostCertsParams) 
 			SystemRole:         req.Role,
 			Principals:         req.AdditionalPrincipals,
 			AgentScope:         params.AgentScope,
+			AgentScopePin:      agentScopePin,
 			ImmutableLabelHash: params.ImmutableLabelHash,
 		},
 	})
@@ -5477,24 +5503,27 @@ func (a *Server) GenerateHostCerts(ctx context.Context, params HostCertsParams) 
 		return nil, trace.Wrap(err)
 	}
 
-	if req.Role == types.RoleInstance && len(req.SystemRoles) == 0 {
-		return nil, trace.BadParameter("cannot generate instance cert with no system roles")
-	}
-
-	systemRoles := make([]string, 0, len(req.SystemRoles))
-	for _, r := range req.SystemRoles {
-		systemRoles = append(systemRoles, string(r))
-	}
-
 	// generate host TLS certificate
-	identity := tlsca.Identity{
-		Username:           utils.HostFQDN(req.HostID, clusterName.GetClusterName()),
-		Groups:             []string{req.Role.String()},
-		TeleportCluster:    clusterName.GetClusterName(),
-		SystemRoles:        systemRoles,
-		AgentScope:         params.AgentScope,
-		ImmutableLabelHash: params.ImmutableLabelHash,
-		JoinToken:          params.JoinToken,
+	var identity tlsca.Identity
+	if useAgentPin {
+		identity = tlsca.Identity{
+			Username:           utils.HostFQDN(req.HostID, clusterName.GetClusterName()),
+			Groups:             nil, // intentionally empty: fail-closed on auth servers that don't understand AgentScopePin
+			TeleportCluster:    clusterName.GetClusterName(),
+			AgentScopePin:      agentScopePin,
+			ImmutableLabelHash: params.ImmutableLabelHash,
+			JoinToken:          params.JoinToken,
+		}
+	} else {
+		identity = tlsca.Identity{
+			Username:           utils.HostFQDN(req.HostID, clusterName.GetClusterName()),
+			Groups:             []string{req.Role.String()},
+			TeleportCluster:    clusterName.GetClusterName(),
+			SystemRoles:        systemRoles,
+			AgentScope:         params.AgentScope,
+			ImmutableLabelHash: params.ImmutableLabelHash,
+			JoinToken:          params.JoinToken,
+		}
 	}
 	subject, err := identity.Subject()
 	if err != nil {

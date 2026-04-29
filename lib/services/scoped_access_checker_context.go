@@ -24,7 +24,10 @@ import (
 
 	"github.com/gravitational/trace"
 
+	headerv1 "github.com/gravitational/teleport/api/gen/proto/go/teleport/header/v1"
+	scopedaccessv1 "github.com/gravitational/teleport/api/gen/proto/go/teleport/scopes/access/v1"
 	scopesv1 "github.com/gravitational/teleport/api/gen/proto/go/teleport/scopes/v1"
+	"github.com/gravitational/teleport/api/types"
 	"github.com/gravitational/teleport/api/types/wrappers"
 	dtauthz "github.com/gravitational/teleport/lib/devicetrust/authz"
 	"github.com/gravitational/teleport/lib/itertools/stream"
@@ -46,12 +49,18 @@ type roleCheckerKey struct {
 var defaultImplicitRoleKey = roleCheckerKey{}
 
 // ScopedAccessCheckerContext is the top-level access checker state, abstracting over scoped and unscoped
-// identities. For scoped identities it builds and caches per-role checkers based on the user's scope pin
-// and role assignments. For unscoped identities it wraps a standard AccessChecker.
+// identities. It operates in one of three modes:
+//   - scoped user: built from a user scope pin and role assignment tree; isUserScopePin() is true
+//   - scoped agent: built from an agent scope pin and system-role-based checker; isAgentPin() is true
+//   - unscoped: wraps a standard AccessChecker; isUserScopePin() and isAgentPin() are both false
 type ScopedAccessCheckerContext struct {
-	// scoped path — populated when isScoped()
+	// scoped user path — populated when isUserScopePin()
 	builder              scopedAccessCheckerBuilder
 	cachedCheckerForRole func(ctx context.Context, key roleCheckerKey) (*ScopedAccessChecker, error)
+
+	// scoped agent path — populated when isAgentPin()
+	agentScopePin *scopesv1.AgentPin
+	agentChecker  *ScopedAccessChecker
 
 	// unscoped path — populated when !isScoped()
 	unscopedChecker AccessChecker
@@ -83,17 +92,75 @@ func NewScopedAccessCheckerContextFromUnscoped(checker AccessChecker) *ScopedAcc
 	return &ScopedAccessCheckerContext{unscopedChecker: checker}
 }
 
-// isScoped reports whether this context operates on a scoped identity.
+// NewScopedAccessCheckerContextForAgentPin builds a ScopedAccessCheckerContext for a scoped agent identity.
+// The supplied checker should be built from the agent's system roles and will be wrapped in a ScopedAccessChecker
+// with Scope of Origin and Scope of Effect both set to root, reflecting the design principle that agent system
+// role permissions are treated as assigned at root scope.
+func NewScopedAccessCheckerContextForAgentPin(pin *scopesv1.AgentPin, checker AccessChecker) (*ScopedAccessCheckerContext, error) {
+	if pin == nil {
+		return nil, trace.BadParameter("cannot create agent pin checker context without a pin")
+	}
+	if checker == nil {
+		return nil, trace.BadParameter("cannot create agent pin checker context without an access checker")
+	}
+	return &ScopedAccessCheckerContext{
+		agentScopePin: pin,
+		agentChecker:  newAgentPinChecker(pin, checker),
+	}, nil
+}
+
+// newAgentPinChecker builds a ScopedAccessChecker for an agent pin identity. The resulting checker has
+// scopeOfOrigin and scopeOfEffect set to root — system role permissions are treated as assigned at root
+// so that RiskyUnpinnedDecision can be used to access root-scoped cluster resources.
+func newAgentPinChecker(pin *scopesv1.AgentPin, checker AccessChecker) *ScopedAccessChecker {
+	return &ScopedAccessChecker{
+		scopeOfOrigin: scopes.Root,
+		scopeOfEffect: scopes.Root,
+		role: &scopedaccessv1.ScopedRole{
+			Metadata: &headerv1.Metadata{
+				Name: "agent-pin/" + pin.GetSystemRole(),
+			},
+			Scope:   scopes.Root,
+			Version: types.V1,
+			Spec: &scopedaccessv1.ScopedRoleSpec{
+				AssignableScopes: []string{scopes.Root},
+			},
+		},
+		scopedCompatChecker: checker,
+	}
+}
+
+// isScoped reports whether this context operates on a scoped identity (user scope pin or agent pin).
 func (c *ScopedAccessCheckerContext) isScoped() bool {
 	return c.unscopedChecker == nil
 }
 
-// ScopePin returns the scope pin for the identity, if the identity is scoped.
+// isUserScopePin reports whether this context was built from a user scope pin.
+func (c *ScopedAccessCheckerContext) isUserScopePin() bool {
+	return c.unscopedChecker == nil && c.agentScopePin == nil
+}
+
+// isAgentPin reports whether this context was built from an agent scope pin.
+func (c *ScopedAccessCheckerContext) isAgentPin() bool {
+	return c.agentScopePin != nil
+}
+
+// ScopePin returns the user scope pin for the identity, if the identity is a scoped user.
+// Returns (nil, false) for unscoped identities and agent pin identities.
 func (c *ScopedAccessCheckerContext) ScopePin() (*scopesv1.Pin, bool) {
-	if !c.isScoped() {
+	if !c.isUserScopePin() {
 		return nil, false
 	}
 	return c.builder.info.ScopePin, true
+}
+
+// AgentScopePin returns the agent scope pin for the identity, if the identity is a scoped agent.
+// Returns (nil, false) for unscoped identities and scoped user identities.
+func (c *ScopedAccessCheckerContext) AgentScopePin() (*scopesv1.AgentPin, bool) {
+	if !c.isAgentPin() {
+		return nil, false
+	}
+	return c.agentScopePin, true
 }
 
 // CheckersForResourceScope returns a stream of ScopedAccessCheckers in evaluation order for the given resource
@@ -130,6 +197,29 @@ func (c *ScopedAccessCheckerContext) RiskyUnpinnedCheckersForResourceScope(ctx c
 }
 
 func (c *ScopedAccessCheckerContext) checkersForResourceScope(ctx context.Context, scope string, enforcePin bool) stream.Stream[*ScopedAccessChecker] {
+	if c.isAgentPin() {
+		return func(yield func(*ScopedAccessChecker, error) bool) {
+			// For agent pins, all system role permissions are currently combined into a single
+			// root-scoped checker (scopeOfOrigin=/, scopeOfEffect=/). This is conceptually similar
+			// to wrapping an unscoped identity in pin enforcement rather than per-role scoping.
+			// Pin enforcement gates access to resources outside the agent's pinned scope, while
+			// RiskyUnpinnedDecision bypasses it to allow reads of root-scoped cluster resources
+			// (e.g. cert authorities).
+			//
+			// TODO(scopes): it is an open question whether we should yield one checker per system
+			// role (matching the per-role evaluation pattern of scoped users) rather than one
+			// combined checker. Per-role yielding would allow finer-grained scope isolation between
+			// individual system roles, e.g. restricting some roles to the agent's scope while
+			// granting others root-level read access. The current combined approach is sufficient
+			// for the initial implementation but may be revisited as the scoped agent model matures.
+			if enforcePin && !pinning.AgentPinAppliesToResourceScope(c.agentScopePin, scope) {
+				yield(nil, trace.AccessDenied("agent scope pin %q does not apply to resource scope %q", c.agentScopePin.GetScope(), scope))
+				return
+			}
+			yield(c.agentChecker, nil)
+		}
+	}
+
 	return func(yield func(*ScopedAccessChecker, error) bool) {
 		// deny immediately if the resource scope is not subject to the pinned scope. note that this denial isn't just an
 		// optimization, we have to perform this check separately from whatever access checks are performed by particular
@@ -194,14 +284,17 @@ func (c *ScopedAccessCheckerContext) checkersForResourceScope(ctx context.Contex
 
 // riskyEnumerateScopedCheckers returns a stream of all possible scoped access checkers for the identity,
 // enumerating every role assignment in the pin's assignment tree. The order is undefined and must not be
-// relied upon for access control decisions. This method panics if called on an unscoped context — it is
-// only meaningful for scoped identities.
+// relied upon for access control decisions. This method panics if called on an unscoped or agent pin
+// context — it is only meaningful for scoped user identities.
 //
 // Note that use of this method should be treated with extreme caution. Accidental misuse could easily
 // result in a scope isolation violation.
 func (c *ScopedAccessCheckerContext) riskyEnumerateScopedCheckers(ctx context.Context) stream.Stream[*ScopedAccessChecker] {
 	if !c.isScoped() {
 		panic("riskyEnumerateScopedCheckers called on an unscoped access checker context (this is a bug)")
+	}
+	if c.isAgentPin() {
+		panic("riskyEnumerateScopedCheckers called on an agent pin context (this is a bug)")
 	}
 	return func(yield func(*ScopedAccessChecker, error) bool) {
 		var yielded int
@@ -230,7 +323,8 @@ func (c *ScopedAccessCheckerContext) riskyEnumerateScopedCheckers(ctx context.Co
 }
 
 // CheckMaybeHasAccessToRules returns an error if the context definitely does not have access to the provided
-// rules. For scoped identities, always returns nil — the scoped access model evaluates permissions per-resource.
+// rules. For scoped identities (both user scope pin and agent pin), always returns nil — the scoped access
+// model evaluates permissions per-resource rather than performing a global pre-check.
 func (c *ScopedAccessCheckerContext) CheckMaybeHasAccessToRules(ctx RuleContext, resource string, verbs ...string) error {
 	if !c.isScoped() {
 		return checkMaybeHasAccessToRulesImpl(c.unscopedChecker, ctx, resource, verbs...)
@@ -300,10 +394,13 @@ func (c *ScopedAccessCheckerContext) AccessStateFromSSHIdentity(ctx context.Cont
 	}, nil
 }
 
-// Traits returns the user traits for this context.
+// Traits returns the user traits for this context. Agent pin identities have no traits.
 func (c *ScopedAccessCheckerContext) Traits() wrappers.Traits {
 	if !c.isScoped() {
 		return c.unscopedChecker.Traits()
+	}
+	if c.isAgentPin() {
+		return nil
 	}
 	return c.builder.info.Traits
 }

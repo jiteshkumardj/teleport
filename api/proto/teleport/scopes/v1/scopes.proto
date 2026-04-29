@@ -62,6 +62,22 @@ message PinnedAssignments {
   repeated string roles = 1;
 }
 
+// AgentPin identifies an agent certificate as being "pinned" to a target scope and encodes the agent's
+// system roles. Pinning constrains the agent's access to resources within the pinned scope and its descendants,
+// regardless of what the agent's system roles would otherwise permit.
+message AgentPin {
+  // scope is the scope that the agent is pinned to.
+  string scope = 1;
+
+  // system_role is the primary system role of the agent. For per-service certs this is the only role
+  // (e.g. Node, Proxy, etc). For instance certs, this is the Instance system role.
+  string system_role = 2;
+
+  // additional_system_roles are additional system roles held by the agent. Only populated for instance certs,
+  // where additional_system_roles holds the actual service roles (Node, Proxy, etc.) while system_role is Instance.
+  repeated string additional_system_roles = 3;
+}
+
 // Mode determines the mode of scoping when a query specifies a scope. When a query specifies a scope,
 // one of two questions is typically trying to be answered.  Either, what resources are "in" and/or "subject to"
 // a given scope, or what policies are "applicable to" a given scope.
