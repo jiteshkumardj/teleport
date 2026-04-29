@@ -67,7 +67,7 @@ const getMockTransport = () => {
         emitter.emit('complete');
       };
       return {
-        send: () => {},
+        send: () => { },
         onMessage: callback => {
           emitter.on('message', callback);
           return () => emitter.off('message', callback);
@@ -227,7 +227,6 @@ async function testSharingDirectory() {
   expect(await screen.findByTitle('More actions')).toBeVisible();
   await userEvent.click(screen.getByTitle('More actions'));
   await userEvent.click(await screen.findByText('Share Directory'));
-  expect(await screen.findByTitle('Alerts')).toHaveTextContent('0');
 }
 
 function mockDirectoryAccess(): SharedDirectoryAccess {

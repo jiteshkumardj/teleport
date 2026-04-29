@@ -8,5 +8,4 @@ export default defineConfig(({ mode }) => ({
   },
   assetsInclude: ['**/*.wasm', '**/*.wasm?inline'],
   plugins: [reactPlugin(mode)],
-  assetsInclude: ['**/shared/libs/ironrdp/**/*.wasm'],
 }));
