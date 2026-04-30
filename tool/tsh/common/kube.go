@@ -1001,13 +1001,13 @@ func getKubeClusterTextRow(kc types.KubeCluster, selectedCluster string, verbose
 	}
 	displayName := common.FormatResourceName(kc, verbose)
 	labels := common.FormatLabels(kc.GetAllLabels(), verbose)
-	row = append(row, displayName, labels, selectedMark)
+	row = append(row, displayName, kc.GetScope(), labels, selectedMark)
 	return row
 }
 
 func formatKubeClustersAsText(kubeClusters types.KubeClusters, selectedCluster string, quiet, verbose bool) string {
 	var (
-		columns = []string{"Kube Cluster Name", "Labels", "Selected"}
+		columns = []string{"Kube Cluster Name", "Scope", "Labels", "Selected"}
 		t       asciitable.Table
 		rows    [][]string
 	)
@@ -1040,6 +1040,7 @@ func serializeKubeClusters(kubeClusters []types.KubeCluster, selectedCluster, fo
 		KubeClusterName string            `json:"kube_cluster_name"`
 		Labels          map[string]string `json:"labels"`
 		Selected        bool              `json:"selected"`
+		Scope           string            `json:"scope"`
 	}
 	clusterInfo := make([]cluster, 0, len(kubeClusters))
 	for _, cl := range kubeClusters {
@@ -1051,6 +1052,7 @@ func serializeKubeClusters(kubeClusters []types.KubeCluster, selectedCluster, fo
 			KubeClusterName: cl.GetName(),
 			Labels:          labels,
 			Selected:        cl.GetName() == selectedCluster,
+			Scope:           cl.GetScope(),
 		})
 	}
 	var out []byte
@@ -1150,7 +1152,7 @@ func (c *kubeLSCommand) runAllClusters(cf *CLIConf) error {
 
 func formatKubeListingsAsText(listings kubeListings, quiet, verbose bool) string {
 	var (
-		columns = []string{"Proxy", "Cluster", "Kube Cluster Name", "Labels"}
+		columns = []string{"Proxy", "Cluster", "Kube Cluster Name", "Scope", "Labels"}
 		t       asciitable.Table
 		rows    [][]string
 	)
