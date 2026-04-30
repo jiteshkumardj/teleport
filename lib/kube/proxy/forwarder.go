@@ -1154,7 +1154,7 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 
 	if actx.teleportCluster.isRemote {
 		if isScoped {
-			return trace.Wrap(services.ErrScopedIdentity, "remote clusters unsupported")
+			return trace.Wrap(services.ErrScopedIdentity, "authorizing with remote cluster")
 		}
 		// Authorization for a remote kube cluster will happen on the remote
 		// end (by their proxy), after that cluster has remapped used roles.
@@ -1165,7 +1165,7 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 	}
 	if actx.kubeClusterName == "" {
 		if isScoped {
-			return trace.Wrap(services.ErrScopedIdentity, "remote clusters unsupported")
+			return trace.Wrap(services.ErrScopedIdentity, "authorizing with remote cluster")
 		}
 		// This should only happen for remote clusters (filtered above), but
 		// check and report anyway.
@@ -1230,7 +1230,7 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 			// we should only skip authZ for unscoped, proxy-based kube clusters
 			if actx.kubeClusterName == f.cfg.ClusterName {
 				if isScoped {
-					return trace.Wrap(services.ErrScopedIdentity, "scoped identities are not allowed to access proxy-based kube clusters, only clusters exposed by the Teleport Kubernetes Service")
+					return trace.Wrap(services.ErrScopedIdentity, "scoped identities do not support kube clusters exposed directly from the Teleport Proxy Service, only clusters exposed by the Teleport Kubernetes Service are supported")
 				}
 				f.log.DebugContext(ctx, "Skipping authorization for proxy-based kubernetes cluster",
 					"auth_context", logutils.StringerAttr(actx),
