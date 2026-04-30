@@ -586,7 +586,8 @@ export class TdpbCodec implements Codec {
           data: {
             directoryId,
             completionId,
-            ...op.truncate,
+            endOfFile: op.truncate.size,
+            path: op.truncate.path,
           },
         };
       case 'write':

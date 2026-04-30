@@ -215,7 +215,7 @@ func TranslateToLegacy(msg tdp.Message) ([]tdp.Message, error) {
 				CompletionID: m.CompletionId,
 				DirectoryID:  m.DirectoryId,
 				Path:         op.Truncate.Path,
-				EndOfFile:    clampInt64ToUint32(op.Truncate.EndOfFile),
+				EndOfFile:    clampInt64ToUint32(op.Truncate.Size),
 			}}, nil
 		default:
 			return nil, trace.BadParameter("Unknown shared directory operation")
@@ -562,8 +562,8 @@ func TranslateToModern(msg tdp.Message) ([]tdp.Message, error) {
 			CompletionId: m.CompletionID,
 			Operation: &tdpbv1.SharedDirectoryRequest_Truncate_{
 				Truncate: &tdpbv1.SharedDirectoryRequest_Truncate{
-					Path:      m.Path,
-					EndOfFile: int64(m.EndOfFile),
+					Path: m.Path,
+					Size: int64(m.EndOfFile),
 				},
 			},
 		}}, nil
