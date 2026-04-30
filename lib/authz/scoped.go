@@ -202,7 +202,7 @@ func (s *ScopedContext) GetDisconnectCertExpiry(authPref readonly.AuthPreference
 
 // LockTargets returns a list of [types.LockTarget] for scoped and unscoped identities.
 // For unscoped identities, the result is unchanged from [AuthContext.LockTargets()] and relies on
-// assigned roles in addition to identity attributes..
+// assigned roles in addition to identity attributes.
 // For scoped identities, the result is nearly identical to [services.LockTargetsFromTLSIdentity].
 // The only difference is that the Groups and AccessRequests are not considered
 // when generating the lock targets.

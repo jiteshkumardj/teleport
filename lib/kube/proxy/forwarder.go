@@ -797,7 +797,7 @@ func (f *Forwarder) formatStatusResponseError(rw http.ResponseWriter, respErr er
 	}
 }
 
-var errAmbiguousCluster = &trace.AccessDeniedError{Message: "could not disambiguate between two or more scoped kube servers, please login with scoped credentials"}
+var errAmbiguousCluster = &trace.AccessDeniedError{Message: "could not disambiguate between two or more scoped kube clusters with the same name, please login with scoped credentials"}
 
 func (f *Forwarder) setupContext(
 	ctx context.Context,
@@ -1037,7 +1037,7 @@ type kubeAccessDetails struct {
 	checker *services.ScopedAccessChecker
 }
 
-var errImplicitDeny = &trace.AccessDeniedError{Message: "access to kube cluster implicitly denied"}
+var errImplicitDeny = &trace.AccessDeniedError{Message: "no kube cluster found or no roles grant access"}
 
 // getKubeAccessDetails returns the allowed kube groups/users names and the cluster labels for a local kube cluster.
 // It also returns the [*services.ScopedAccessChecker] that granted access to the returned details.
@@ -1154,7 +1154,7 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 
 	if actx.teleportCluster.isRemote {
 		if isScoped {
-			return trace.Wrap(services.ErrScopedIdentity, "remote cluster unsupported")
+			return trace.Wrap(services.ErrScopedIdentity, "remote clusters unsupported")
 		}
 		// Authorization for a remote kube cluster will happen on the remote
 		// end (by their proxy), after that cluster has remapped used roles.
@@ -1165,7 +1165,7 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 	}
 	if actx.kubeClusterName == "" {
 		if isScoped {
-			return trace.Wrap(services.ErrScopedIdentity, "unknown kube cluster cannot skip authZ for scoped identities")
+			return trace.Wrap(services.ErrScopedIdentity, "remote clusters unsupported")
 		}
 		// This should only happen for remote clusters (filtered above), but
 		// check and report anyway.
@@ -1230,7 +1230,7 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 			// we should only skip authZ for unscoped, proxy-based kube clusters
 			if actx.kubeClusterName == f.cfg.ClusterName {
 				if isScoped {
-					return trace.Wrap(services.ErrScopedIdentity, "proxy-based kube clusters cannot skip authZ for scoped identities")
+					return trace.Wrap(services.ErrScopedIdentity, "scoped identities are not allowed to access proxy-based kube clusters, only clusters exposed by the Teleport Kubernetes Service")
 				}
 				f.log.DebugContext(ctx, "Skipping authorization for proxy-based kubernetes cluster",
 					"auth_context", logutils.StringerAttr(actx),
@@ -1717,8 +1717,9 @@ func (f *Forwarder) execNonInteractive(ctx *authContext, req *http.Request, _ ht
 func (f *Forwarder) canStartSessionAlone(authCtx *authContext) (bool, error) {
 	unscopedCtx, isUnscoped := authCtx.UnscopedContext()
 	// TODO(eriktate/scopes): scoped access does not currently support session moderation, so we always allow
-	// starting a session alone. We should revisit this once scoped moderated sessions are addressed more
-	// wholistically.
+	// scoped identities to start a session alone. An unscoped identity connecting to a scoped kube agent should
+	// still expect moderated session policy to be enforced. We should revisit this once scoped moderated sessions are
+	// addressed more wholistically.
 	if !isUnscoped {
 		return true, nil
 	}
