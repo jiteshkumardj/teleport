@@ -166,7 +166,7 @@ func TestForwarderClusterDialer(t *testing.T) {
 				t:    t,
 				want: tt.want,
 			}
-			_, err := tt.dialerFunc(context.Background(), "tcp", "")
+			_, err := tt.dialerFunc(t.Context(), "tcp", "")
 			if tt.assertErr != nil {
 				tt.assertErr(t, err)
 			} else {

@@ -131,7 +131,7 @@ func collectSystemMastersTeleportRoles(s *clusterSession) []string {
 	)
 	accessChecker, err := s.authContext.getAccessChecker()
 	if err != nil {
-		return []string{}
+		return nil
 	}
 
 	matchers := make([]services.RoleMatcher, 0, 3)

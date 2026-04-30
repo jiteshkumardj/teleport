@@ -323,12 +323,9 @@ func (f *Forwarder) localClusterDialer(kubeClusterName, scope string, opts ...co
 			return nil, trace.Wrap(err)
 		}
 
-		kubeServers := opt.kubeServers
-		if len(kubeServers) == 0 {
-			kubeServers, err = f.getKubernetesServersForKubeCluster(ctx, kubeClusterName)
-			if err != nil {
-				return nil, trace.Wrap(err)
-			}
+		kubeServers, err := f.getKubernetesServersForKubeCluster(ctx, kubeClusterName)
+		if err != nil {
+			return nil, trace.Wrap(err)
 		}
 
 		// Dial kube servers in the order of health status healthy, unknown, and unhealthy.
@@ -443,7 +440,6 @@ func (f *Forwarder) getContextDialerFunc(s *clusterSession, opts ...contextDiale
 type contextDialerOptions struct {
 	hostIDFilter  string
 	collectHostID *string
-	kubeServers   []types.KubeServer
 }
 
 // matches returns true if the host matches the hostID of the dialer options or
