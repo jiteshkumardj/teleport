@@ -66,7 +66,7 @@ func TestForwarderClusterDialer(t *testing.T) {
 		{
 			name: "local site",
 			dialerCreator: func(kubeClusterName string) dialContextFunc {
-				return f.localClusterDialer(kubeClusterName)
+				return f.localClusterDialer(kubeClusterName, "")
 			},
 			want: reversetunnelclient.DialParams{
 				From: &utils.NetAddr{
@@ -290,7 +290,7 @@ func TestLocalClusterDialsByHealth(t *testing.T) {
 					return tt.servers, nil
 				},
 			}
-			_, err := f.localClusterDialer(clusterName)(ctx, "tcp", "")
+			_, err := f.localClusterDialer(clusterName, "")(ctx, "tcp", "")
 			require.Error(t, err)
 
 			var aggErr trace.Aggregate

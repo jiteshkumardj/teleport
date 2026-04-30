@@ -1032,8 +1032,6 @@ type kubeAccessDetails struct {
 	clusterLabels map[string]string
 	// kubeCluster is the local kube cluster we're granting access to
 	kubeCluster types.KubeCluster
-	// authorizedKubeServer is the specific kube server used to authorize access to the kubeCluster.
-	authorizedKubeServer *types.KubeServer
 	// checker is the scoped access checker that permitted access to this
 	// kubeAccessDetails
 	checker *services.ScopedAccessChecker
@@ -1111,12 +1109,11 @@ func (f *Forwarder) getKubeAccessDetails(
 		}
 
 		return kubeAccessDetails{
-			kubeGroups:           groups,
-			kubeUsers:            users,
-			clusterLabels:        labels,
-			kubeCluster:          c,
-			checker:              checker,
-			authorizedKubeServer: &s,
+			kubeGroups:    groups,
+			kubeUsers:     users,
+			clusterLabels: labels,
+			kubeCluster:   c,
+			checker:       checker,
 		}, nil
 
 	}
@@ -1254,13 +1251,6 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 	actx.kubeUsers = set.New(kubeUsers...)
 	actx.kubeGroups = set.New(kubeGroups...)
 	actx.kubeCluster = kubeAccessDetails.kubeCluster
-	if isScoped {
-		// scoped identities should always be forced to route to the kube server they authorized with.
-		//
-		// TODO(eriktate/scopes): once dynamic cluster registration supports scopes, we may want to
-		// relax this restriction and instead include any kube server that passes auth checks
-		actx.kubeServers = []types.KubeServer{*kubeAccessDetails.authorizedKubeServer}
-	}
 	actx.kubeClusterLabels = kubeAccessDetails.clusterLabels
 	// cache the access checker for later decisions
 	actx.checker = kubeAccessDetails.checker
@@ -2645,6 +2635,15 @@ func (s *clusterSession) getProxier() func(req *http.Request) (*url.URL, error) 
 		return nil
 	}
 	return utilnet.NewProxierWithNoProxyCIDR(http.ProxyFromEnvironment)
+}
+
+// getClusterScope returns the scope associated with the cluster that the clusterSession
+// refers to.
+func (s *clusterSession) getClusterScope() string {
+	if s.kubeCluster != nil {
+		return s.kubeCluster.GetScope()
+	}
+	return ""
 }
 
 // TODO(awly): unit test this
