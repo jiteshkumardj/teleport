@@ -5530,7 +5530,12 @@ func TestListResources_KindKubernetesCluster(t *testing.T) {
 	))
 	require.NoError(t, err)
 
-	testNames := []string{"a", "b", "c", "d"}
+	testNames := []string{
+		// unscoped cluster names
+		"a", "b", "c", "d",
+		// scoped cluster names
+		"a", "b", "c",
+	}
 
 	// Add a kube service with 3 clusters.
 	createKubeServer(t, srv.Auth(), []string{"d", "b", "a"}, "host1", "")
@@ -5562,8 +5567,11 @@ func TestListResources_KindKubernetesCluster(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, res.Resources, len(testNames))
 		require.Empty(t, res.NextKey)
-		// There are 4 unique clusters across all kube services.
-		require.Equal(t, 4, res.TotalCount)
+		// There are 4 unique clusters names total (a, b, c, and d)
+		// The two unscoped kube servers reference 5 clusters combined, but will be deduplicated to a count of 4.
+		// The two scoped kube servers reference 4 clusters combined, but will be deduplicated down to a count of 3.
+		// Deduplication does not cross scope boundaries, so we expect a total of 7 clusters.
+		require.Equal(t, 7, res.TotalCount)
 
 		clusters, err := types.ResourcesWithLabels(res.Resources).AsKubeClusters()
 		require.NoError(t, err)
@@ -5615,7 +5623,10 @@ func TestListResources_KindKubernetesCluster(t *testing.T) {
 		require.NoError(t, err)
 		names, err := types.KubeClusters(clusters).GetFieldVals(types.ResourceMetadataName)
 		require.NoError(t, err)
-		require.IsDecreasing(t, names)
+		// We use slices.IsSorted because require.IsDecreasing doesn't handle runs of duplicates (which are possible across
+		// scope boundaries). We need to reverse the slice first, though, because IsSorted checks for ascending order.
+		slices.Reverse(names)
+		require.True(t, slices.IsSorted(names), "expected kube cluster names to be decreasing")
 	})
 
 	t.Run("fetch all scoped", func(t *testing.T) {
