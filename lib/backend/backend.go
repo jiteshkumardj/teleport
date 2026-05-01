@@ -304,7 +304,9 @@ func GetPaginationKey(ki KeyedItem) string {
 	case HostID:
 		return i.GetHostID() + SeparatorString + i.GetName()
 	case ScopedKeyedItem:
-		return i.GetScope() + SeparatorString + i.GetName()
+		if scope := i.GetScope(); scope != "" {
+			return i.GetScope() + SeparatorString + i.GetName()
+		}
 	}
 
 	return ki.GetName()
