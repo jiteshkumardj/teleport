@@ -290,12 +290,21 @@ type KeyedItem interface {
 	GetName() string
 }
 
+// ScopedKeyedItem represents a scoped item from which a pagination key can be derived.
+type ScopedKeyedItem interface {
+	KeyedItem
+	GetScope() string
+}
+
 // GetPaginationKey returns the pagination key given item.
 // For items that implement HostID, the next key will also
 // have the HostID part.
 func GetPaginationKey(ki KeyedItem) string {
-	if h, ok := ki.(HostID); ok {
-		return h.GetHostID() + SeparatorString + h.GetName()
+	switch i := ki.(type) {
+	case HostID:
+		return i.GetHostID() + SeparatorString + i.GetName()
+	case ScopedKeyedItem:
+		return i.GetScope() + SeparatorString + i.GetName()
 	}
 
 	return ki.GetName()

@@ -1066,6 +1066,55 @@ func TestFakePaginate_TotalCount(t *testing.T) {
 	})
 }
 
+// TestFakePaginateWithScopes ensures that a resource scope can be used to
+// paginate resources with duplicate names.
+func TestFakePaginateWithScopes(t *testing.T) {
+	t.Parallel()
+	clock := clockwork.NewFakeClock()
+	bend, err := memory.New(memory.Config{
+		Clock: clock,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = bend.Close() })
+
+	newKubeCluster := func(scope string) *types.KubernetesClusterV3 {
+		kubeCluster, err := types.NewKubernetesClusterV3(
+			types.Metadata{
+				Name: "cluster",
+				Labels: map[string]string{
+					"scope": scope,
+				},
+			},
+			types.KubernetesClusterSpecV3{},
+			types.KubeClusterWithScope(scope),
+		)
+		require.NoError(t, err)
+		return kubeCluster
+	}
+
+	// all three kube clusters have the same name, so the only way to
+	// correctly paginate them is by scope
+	resources := []types.ResourceWithLabels{
+		newKubeCluster("/one"),
+		newKubeCluster("/two"),
+		newKubeCluster("/three"),
+	}
+
+	startKey := ""
+	for _, res := range resources {
+		r, err := FakePaginate(resources, FakePaginateParams{
+			ResourceType: types.KindKubernetesCluster,
+			Limit:        1,
+			Kinds:        []string{types.KindKubernetesCluster},
+			StartKey:     startKey,
+		})
+
+		require.NoError(t, err)
+		require.Equal(t, res.GetAllLabels(), r.Resources[0].GetAllLabels())
+		startKey = r.NextKey
+	}
+}
+
 func TestPresenceService_CancelSemaphoreLease(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
