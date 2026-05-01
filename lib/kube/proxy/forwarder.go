@@ -797,7 +797,7 @@ func (f *Forwarder) formatStatusResponseError(rw http.ResponseWriter, respErr er
 	}
 }
 
-var errAmbiguousCluster = &trace.AccessDeniedError{Message: "could not disambiguate between two or more scoped kube clusters with the same name, please login with scoped credentials"}
+var errAmbiguousCluster = &trace.AccessDeniedError{Message: "could not disambiguate between two or more scoped kube clusters with the same name, please login with credentials for a narrower scope"}
 
 func (f *Forwarder) setupContext(
 	ctx context.Context,
@@ -1238,11 +1238,7 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 				return nil
 			}
 		}
-		if actx.metaResource.resourceDefinition != nil {
-			return trace.AccessDenied("%s", notFoundMessage)
-		}
-		// TODO (tigrato): should return another message here.
-		return trace.AccessDenied("%s", accessDeniedMsg)
+		return trace.AccessDenied("%s", notFoundMessage)
 	}
 
 	// fillDefaultKubePrincipalDetails fills the default details in order to keep
@@ -1262,7 +1258,7 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 
 	// TODO(eriktate/scopes): scoped identities don't support resources or access requests, so we skip the
 	// rest of these checks for now.
-	if !isUnscoped {
+	if isScoped {
 		return nil
 	}
 
