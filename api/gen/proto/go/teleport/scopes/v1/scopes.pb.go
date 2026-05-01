@@ -329,17 +329,22 @@ func (x *PinnedAssignments) GetRoles() []string {
 }
 
 // AgentPin identifies an agent certificate as being "pinned" to a target scope and encodes the agent's
-// system roles. Pinning constrains the agent's access to resources within the pinned scope and its descendants,
-// regardless of what the agent's system roles would otherwise permit.
+// system roles. Agent scope pinning is generally equivalent to user scope pinning, with access to resources
+// being constrained to the agent's pinned scope and its descendants. A notable exception to this parallel
+// is that agents need read access to various policy types in parent scopes in order to properly enforce
+// access controls, and so various configuration/policy types permit pinned agents read-only access to
+// the direct parents of their pinned scope.
 type AgentPin struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// scope is the scope that the agent is pinned to.
 	Scope string `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
 	// system_role is the primary system role of the agent. For per-service certs this is the only role
-	// (e.g. Node, Proxy, etc). For instance certs, this is the Instance system role.
+	// (e.g. Node, Proxy, etc). For instance certs, this is set to the Instance system role which does
+	// not convey any particular privileges, and instead the sum of the agent's system roles is conveyed
+	// via the additional_system_roles field.
 	SystemRole string `protobuf:"bytes,2,opt,name=system_role,json=systemRole,proto3" json:"system_role,omitempty"`
-	// additional_system_roles are additional system roles held by the agent. Only populated for instance certs,
-	// where additional_system_roles holds the actual service roles (Node, Proxy, etc.) while system_role is Instance.
+	// additional_system_roles are additional system roles held by the agent. This is only populated
+	// for Instance certs, where it encodes all system roles held by the agent at the time of issuance.
 	AdditionalSystemRoles []string `protobuf:"bytes,3,rep,name=additional_system_roles,json=additionalSystemRoles,proto3" json:"additional_system_roles,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache

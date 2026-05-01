@@ -1306,11 +1306,9 @@ func resourceDiff(res1, res2 types.Resource) string {
 		cmpopts.EquateEmpty())
 }
 
-// TestAuthorizeScopedBuiltinRoleReturnsErrScopedIdentity verifies that
-// Authorize returns services.ErrScopedIdentity when the request context
-// contains a ScopedBuiltinRole identity, routing the caller to the scoped
-// authorization path instead of the standard authorization path.
-func TestAuthorizeScopedBuiltinRoleReturnsErrScopedIdentity(t *testing.T) {
+// TestAuthorizeRejectsScopedAgents verifies that Authorize returns the
+// services.ErrScopedIdentity sentinel when called with a ScopedBuiltinRole.
+func TestAuthorizeRejectsScopedAgents(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
@@ -1318,6 +1316,7 @@ func TestAuthorizeScopedBuiltinRoleReturnsErrScopedIdentity(t *testing.T) {
 
 	scopedRole := authz.ScopedBuiltinRole{
 		AgentScopePin: &scopesv1.AgentPin{
+			Scope:      "/some/scope",
 			SystemRole: string(types.RoleNode),
 		},
 		ServerFQDN:  "node-uuid." + clusterName,

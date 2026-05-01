@@ -642,8 +642,7 @@ func (h *fakeHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestMiddlewareGetUserAgentScopePin verifies that GetUser returns a
-// ScopedBuiltinRole when the TLS certificate carries an AgentScopePin
-// extension and no Groups.
+// ScopedBuiltinRole when the TLS certificate carries an AgentScopePin.
 func TestMiddlewareGetUserAgentScopePin(t *testing.T) {
 	t.Parallel()
 	const (
@@ -657,9 +656,6 @@ func TestMiddlewareGetUserAgentScopePin(t *testing.T) {
 		SystemRole: string(types.RoleNode),
 	}
 
-	// A scoped agent cert has an AgentScopePin and no Groups. Groups is
-	// deliberately empty so that older auth servers that don't understand
-	// AgentScopePin see no roles and deny access.
 	identity := tlsca.Identity{
 		Username:          serverFQDN,
 		TeleportCluster:   localClusterName,

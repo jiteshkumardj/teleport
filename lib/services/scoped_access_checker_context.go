@@ -50,15 +50,20 @@ var defaultImplicitRoleKey = roleCheckerKey{}
 
 // ScopedAccessCheckerContext is the top-level access checker state, abstracting over scoped and unscoped
 // identities. It operates in one of three modes:
+//
 //   - scoped user: built from a user scope pin and role assignment tree; isUserScopePin() is true
-//   - scoped agent: built from an agent scope pin and system-role-based checker; isAgentPin() is true
-//   - unscoped: wraps a standard AccessChecker; isUserScopePin() and isAgentPin() are both false
+//   - scoped agent: built from an agent scope pin and system-role-based checker; isAgentScopePin() is true
+//   - unscoped: wraps a standard AccessChecker; isUserScopePin() and isAgentScopePin() are both false
+//
+// Control-flow for the three modes should generally follow the pattern of first checking isScoped() and falling
+// back to unscoped behavior if false, then using isAgentScopePin() to perform any agent-specific logic, finally
+// falling through to primary (user or user+agent) scoped logic as appropriate.
 type ScopedAccessCheckerContext struct {
 	// scoped user path — populated when isUserScopePin()
-	builder              scopedAccessCheckerBuilder
-	cachedCheckerForRole func(ctx context.Context, key roleCheckerKey) (*ScopedAccessChecker, error)
+	userBuilder              scopedAccessCheckerBuilder
+	cachedCheckerForUserRole func(ctx context.Context, key roleCheckerKey) (*ScopedAccessChecker, error)
 
-	// scoped agent path — populated when isAgentPin()
+	// scoped agent path — populated when isAgentScopePin()
 	agentScopePin *scopesv1.AgentPin
 	agentChecker  *ScopedAccessChecker
 
@@ -79,11 +84,11 @@ func NewScopedAccessCheckerContext(ctx context.Context, info *AccessInfo, localC
 		return nil, trace.Wrap(err)
 	}
 
-	cachedCheckerForRole, _ := once.KeyedValue(builder.newCheckerForRole)
+	cachedCheckerForUserRole, _ := once.KeyedValue(builder.newCheckerForRole)
 
 	return &ScopedAccessCheckerContext{
-		builder:              builder,
-		cachedCheckerForRole: cachedCheckerForRole,
+		userBuilder:              builder,
+		cachedCheckerForUserRole: cachedCheckerForUserRole,
 	}, nil
 }
 
@@ -140,8 +145,8 @@ func (c *ScopedAccessCheckerContext) isUserScopePin() bool {
 	return c.unscopedChecker == nil && c.agentScopePin == nil
 }
 
-// isAgentPin reports whether this context was built from an agent scope pin.
-func (c *ScopedAccessCheckerContext) isAgentPin() bool {
+// isAgentScopePin reports whether this context was built from an agent scope pin.
+func (c *ScopedAccessCheckerContext) isAgentScopePin() bool {
 	return c.agentScopePin != nil
 }
 
@@ -151,13 +156,13 @@ func (c *ScopedAccessCheckerContext) ScopePin() (*scopesv1.Pin, bool) {
 	if !c.isUserScopePin() {
 		return nil, false
 	}
-	return c.builder.info.ScopePin, true
+	return c.userBuilder.info.ScopePin, true
 }
 
 // AgentScopePin returns the agent scope pin for the identity, if the identity is a scoped agent.
 // Returns (nil, false) for unscoped identities and scoped user identities.
 func (c *ScopedAccessCheckerContext) AgentScopePin() (*scopesv1.AgentPin, bool) {
-	if !c.isAgentPin() {
+	if !c.isAgentScopePin() {
 		return nil, false
 	}
 	return c.agentScopePin, true
@@ -197,7 +202,7 @@ func (c *ScopedAccessCheckerContext) RiskyUnpinnedCheckersForResourceScope(ctx c
 }
 
 func (c *ScopedAccessCheckerContext) checkersForResourceScope(ctx context.Context, scope string, enforcePin bool) stream.Stream[*ScopedAccessChecker] {
-	if c.isAgentPin() {
+	if c.isAgentScopePin() {
 		return func(yield func(*ScopedAccessChecker, error) bool) {
 			// For agent pins, all system role permissions are currently combined into a single
 			// root-scoped checker (scopeOfOrigin=/, scopeOfEffect=/). This is conceptually similar
@@ -227,15 +232,15 @@ func (c *ScopedAccessCheckerContext) checkersForResourceScope(ctx context.Contex
 		// particular role. For example, if a user has a scoped role assigned at /foo which grants access to all ssh
 		// nodes, but they are pinned to scope /foo/bar, even if a role at /foo permits access, the pin restricts
 		// access to only resources subject to /foo/bar.
-		if enforcePin && !pinning.PinAppliesToResourceScope(c.builder.info.ScopePin, scope) {
-			yield(nil, trace.AccessDenied("scope pin %q does not apply to resource scope %q", c.builder.info.ScopePin.GetScope(), scope))
+		if enforcePin && !pinning.PinAppliesToResourceScope(c.userBuilder.info.ScopePin, scope) {
+			yield(nil, trace.AccessDenied("scope pin %q does not apply to resource scope %q", c.userBuilder.info.ScopePin.GetScope(), scope))
 			return
 		}
 
 		var successfullyResolved int
 		var lastErr error
 
-		defaultImplicitChecker, err := c.cachedCheckerForRole(ctx, defaultImplicitRoleKey)
+		defaultImplicitChecker, err := c.cachedCheckerForUserRole(ctx, defaultImplicitRoleKey)
 		if err != nil {
 			slog.WarnContext(ctx, "skipping default implicit role evaluation due to error", "error", err)
 			lastErr = err
@@ -253,13 +258,13 @@ func (c *ScopedAccessCheckerContext) checkersForResourceScope(ctx context.Contex
 		// Scope of Origin (ancestral to descendant) and then by Scope of Effect (descendant to ancestral within each origin).
 		// We proceed through each permutation in order, evaluating any roles assigned at that specific point.
 		for point := range scopes.EnforcementPointsForResourceScope(scope) {
-			for roleName := range pinning.GetRolesAtEnforcementPoint(c.builder.info.ScopePin, point) {
+			for roleName := range pinning.GetRolesAtEnforcementPoint(c.userBuilder.info.ScopePin, point) {
 				key := roleCheckerKey{
 					scopeOfOrigin: point.ScopeOfOrigin,
 					scopeOfEffect: point.ScopeOfEffect,
 					roleName:      roleName,
 				}
-				checker, err := c.cachedCheckerForRole(ctx, key)
+				checker, err := c.cachedCheckerForUserRole(ctx, key)
 				if err != nil {
 					// in classic teleport access checking skipping a role would be unacceptable due to side effects and deny rules. the scoped model
 					// however relies on cross-role isolation and explicitly allows omission of roles.
@@ -293,19 +298,19 @@ func (c *ScopedAccessCheckerContext) riskyEnumerateScopedCheckers(ctx context.Co
 	if !c.isScoped() {
 		panic("riskyEnumerateScopedCheckers called on an unscoped access checker context (this is a bug)")
 	}
-	if c.isAgentPin() {
+	if c.isAgentScopePin() {
 		panic("riskyEnumerateScopedCheckers called on an agent pin context (this is a bug)")
 	}
 	return func(yield func(*ScopedAccessChecker, error) bool) {
 		var yielded int
 		var lastErr error
-		for assignment := range pinning.EnumerateAllAssignments(c.builder.info.ScopePin) {
+		for assignment := range pinning.EnumerateAllAssignments(c.userBuilder.info.ScopePin) {
 			key := roleCheckerKey{
 				scopeOfOrigin: assignment.ScopeOfOrigin,
 				scopeOfEffect: assignment.ScopeOfEffect,
 				roleName:      assignment.RoleName,
 			}
-			checker, err := c.cachedCheckerForRole(ctx, key)
+			checker, err := c.cachedCheckerForUserRole(ctx, key)
 			if err != nil {
 				slog.WarnContext(ctx, "skipping role evaluation due to error", "role_name", assignment.RoleName, "scope_of_origin", assignment.ScopeOfOrigin, "scope_of_effect", assignment.ScopeOfEffect, "error", err)
 				lastErr = err
@@ -399,10 +404,10 @@ func (c *ScopedAccessCheckerContext) Traits() wrappers.Traits {
 	if !c.isScoped() {
 		return c.unscopedChecker.Traits()
 	}
-	if c.isAgentPin() {
+	if c.isAgentScopePin() {
 		return nil
 	}
-	return c.builder.info.Traits
+	return c.userBuilder.info.Traits
 }
 
 // CertParams returns a sub-context for resolving certificate parameters during certificate generation.

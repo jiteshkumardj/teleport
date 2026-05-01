@@ -5459,11 +5459,8 @@ func (a *Server) GenerateHostCerts(ctx context.Context, params HostCertsParams) 
 	if err != nil {
 		return nil, trace.Wrap(err)
 	}
-	// When the agent scope pin feature is enabled and this agent joined with a scope, issue
-	// an AgentScopePin cert instead of the legacy AgentScope cert. AgentScopePin certs encode
-	// the agent's scope and system roles in a dedicated extension with an empty Groups field,
-	// providing fail-closed semantics on auth servers that do not understand the extension.
-	// Otherwise fall through to the legacy path which sets Groups and AgentScope as normal.
+	// We are in the process of switching over the format of scoped agent certificates. Until the
+	// transition is complete, the new agent pin format is behind a feature flag.
 	useAgentPin := params.AgentScope != "" && scopes.AgentPinEnabled()
 
 	if req.Role == types.RoleInstance && len(req.SystemRoles) == 0 {
@@ -5508,8 +5505,10 @@ func (a *Server) GenerateHostCerts(ctx context.Context, params HostCertsParams) 
 	if useAgentPin {
 		identity = tlsca.Identity{
 			Username:           utils.HostFQDN(req.HostID, clusterName.GetClusterName()),
-			Groups:             nil, // intentionally empty: fail-closed on auth servers that don't understand AgentScopePin
+			Groups:             nil, // omitted in agent pin case
 			TeleportCluster:    clusterName.GetClusterName(),
+			SystemRoles:        nil, // omitted in agent pin case
+			AgentScope:         "",  // omitted in agent pin case
 			AgentScopePin:      agentScopePin,
 			ImmutableLabelHash: params.ImmutableLabelHash,
 			JoinToken:          params.JoinToken,
@@ -5521,6 +5520,7 @@ func (a *Server) GenerateHostCerts(ctx context.Context, params HostCertsParams) 
 			TeleportCluster:    clusterName.GetClusterName(),
 			SystemRoles:        systemRoles,
 			AgentScope:         params.AgentScope,
+			AgentScopePin:      nil, // omitted when not in agent pin case
 			ImmutableLabelHash: params.ImmutableLabelHash,
 			JoinToken:          params.JoinToken,
 		}

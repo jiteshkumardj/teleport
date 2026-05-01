@@ -114,7 +114,7 @@ func (a *authorizer) authorizeScoped(ctx context.Context) (scopedCtx *ScopedCont
 	case ScopedBuiltinRole:
 		scopedCtx, err = a.scopedContextForBuiltinRole(ctx, user)
 	default:
-		return nil, trace.AccessDenied("scoped authorization is not supported for identity type %T", userI)
+		return nil, trace.AccessDenied("scoped authorization is not supported for identity of type %T", userI)
 	}
 	if err != nil {
 		return nil, trace.Wrap(err)
@@ -126,36 +126,42 @@ func (a *authorizer) authorizeScoped(ctx context.Context) (scopedCtx *ScopedCont
 	return scopedCtx, nil
 }
 
-// scopedContextForBuiltinRole builds a ScopedContext for a scoped agent identity. It temporarily
-// constructs a BuiltinRole view of the identity purely to leverage the existing system-role access
-// checker infrastructure; the returned context retains the ScopedBuiltinRole identity.
+// scopedContextForBuiltinRole builds a ScopedContext for a scoped agent identity.
 func (a *authorizer) scopedContextForBuiltinRole(ctx context.Context, role ScopedBuiltinRole) (*ScopedContext, error) {
 	recConfig, err := a.readOnlyAccessPoint.GetReadOnlySessionRecordingConfig(ctx)
 	if err != nil {
 		return nil, trace.Wrap(err)
 	}
 
-	// Build a temporary BuiltinRole to reuse ContextForBuiltinRole's role-set construction.
-	// We only use the resulting Checker; the identity in the returned ScopedContext is ScopedBuiltinRole.
-	builtinRole := BuiltinRole{
-		Role:                  types.SystemRole(role.AgentScopePin.GetSystemRole()),
-		AdditionalSystemRoles: func() types.SystemRoles {
-			var roles types.SystemRoles
-			for _, r := range role.AgentScopePin.GetAdditionalSystemRoles() {
-				roles = append(roles, types.SystemRole(r))
-			}
-			return roles
-		}(),
-		Username:    role.ServerFQDN,
-		ClusterName: role.ClusterName,
-		Identity:    role.Identity,
+	// build a classic (unscoped) access checker for the agent's system roles
+	systemRole := types.SystemRole(role.AgentScopePin.GetSystemRole())
+	var systemRoles []types.SystemRole
+	if systemRole == types.RoleInstance {
+		for _, r := range role.AgentScopePin.GetAdditionalSystemRoles() {
+			systemRoles = append(systemRoles, types.SystemRole(r))
+		}
+		if len(systemRoles) == 0 {
+			return nil, trace.BadParameter("instance agent pin has no additional system roles")
+		}
+	} else {
+		systemRoles = []types.SystemRole{systemRole}
 	}
-	authCtx, err := ContextForBuiltinRole(builtinRole, recConfig)
+
+	roleSet, err := RoleSetForBuiltinRoles(role.ClusterName, recConfig, systemRoles...)
 	if err != nil {
 		return nil, trace.Wrap(err)
 	}
 
-	checkerContext, err := services.NewScopedAccessCheckerContextForAgentPin(role.AgentScopePin, authCtx.Checker)
+	var roleNames []string
+	for _, r := range systemRoles {
+		roleNames = append(roleNames, string(r))
+	}
+	checker := services.NewAccessCheckerWithRoleSet(&services.AccessInfo{
+		Roles: roleNames,
+	}, role.ClusterName, roleSet)
+
+	// wrap the access checker in a scoped context that will enforce scope pinning
+	checkerContext, err := services.NewScopedAccessCheckerContextForAgentPin(role.AgentScopePin, checker)
 	if err != nil {
 		return nil, trace.Wrap(err)
 	}

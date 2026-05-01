@@ -32,7 +32,7 @@ import (
 // EncodeAgentPin encodes an AgentPin as a proto JSON string. Unlike scope pins, agent pins are small and
 // stable in size, so we prefer the more human-readable JSON encoding over binary protobuf.
 func EncodeAgentPin(pin *scopesv1.AgentPin) (string, error) {
-	data, err := protojson.Marshal(pin)
+	data, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(pin)
 	if err != nil {
 		return "", trace.Wrap(err)
 	}

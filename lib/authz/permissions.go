@@ -1763,8 +1763,7 @@ func (r BuiltinRole) GetIdentity() tlsca.Identity {
 
 // ScopedBuiltinRole is the role of a scoped Teleport service — one whose access is constrained to a specific
 // scope via an AgentScopePin. It is intentionally a distinct type from [BuiltinRole] so that code paths
-// handling builtin roles must explicitly opt into supporting scoped agents rather than accidentally
-// inheriting unscoped behavior.
+// handling builtin roles must explicitly opt into supporting scoped agents.
 type ScopedBuiltinRole struct {
 	// AgentScopePin is the agent scope pin, encoding the target scope and the agent's system roles.
 	AgentScopePin *scopesv1.AgentPin

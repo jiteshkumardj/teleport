@@ -230,19 +230,19 @@ func TestEncodeDecodeAgentPin(t *testing.T) {
 
 // TestDecodeAgentPinKnown verifies that DecodeAgentPin correctly handles known literal encodings.
 // Keeping literal strings here serves two purposes: it confirms the encoding is human-readable JSON
-// (not base64/binary), and it acts as a cross-version compatibility guard — future changes to the
-// encoding must continue to decode these literals correctly or explicitly update them.
+// (not base64/binary), and it acts as a cross-version compatibility guard.
 func TestDecodeAgentPinKnown(t *testing.T) {
 	t.Parallel()
 
 	tts := []struct {
-		name    string
-		encoded string
-		expect  *scopesv1.AgentPin
+		name          string
+		encoded       string
+		expect        *scopesv1.AgentPin
+		unknownFields bool
 	}{
 		{
 			name:    "scope and system role only",
-			encoded: `{"scope":"/foo","systemRole":"Node"}`,
+			encoded: `{"scope":"/foo","system_role":"Node"}`,
 			expect: &scopesv1.AgentPin{
 				Scope:      "/foo",
 				SystemRole: "Node",
@@ -250,7 +250,7 @@ func TestDecodeAgentPinKnown(t *testing.T) {
 		},
 		{
 			name:    "with additional system roles",
-			encoded: `{"scope":"/staging/west","systemRole":"Instance","additionalSystemRoles":["Node","Proxy","KubeProxy"]}`,
+			encoded: `{"scope":"/staging/west","system_role":"Instance","additional_system_roles":["Node","Proxy","KubeProxy"]}`,
 			expect: &scopesv1.AgentPin{
 				Scope:                 "/staging/west",
 				SystemRole:            "Instance",
@@ -261,11 +261,12 @@ func TestDecodeAgentPinKnown(t *testing.T) {
 			// unknown fields must be silently ignored to allow forward-compatible decoding
 			// when a newer control plane issues a pin that an older agent receives.
 			name:    "unknown fields are discarded",
-			encoded: `{"scope":"/foo","systemRole":"Node","future_field":"some_value"}`,
+			encoded: `{"scope":"/foo","system_role":"Node","future_field":"some_value"}`,
 			expect: &scopesv1.AgentPin{
 				Scope:      "/foo",
 				SystemRole: "Node",
 			},
+			unknownFields: true,
 		},
 	}
 
@@ -275,6 +276,15 @@ func TestDecodeAgentPinKnown(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, decoded)
 			require.Empty(t, cmp.Diff(tt.expect, decoded, protocmp.Transform()))
+
+			// only verify encoding if the encoded string didn't contain unknown fields, as those are
+			// dropped during the round trip.
+			if !tt.unknownFields {
+				encoded, err := EncodeAgentPin(decoded)
+				require.NoError(t, err)
+				require.NotEmpty(t, encoded)
+				require.Equal(t, tt.encoded, encoded)
+			}
 		})
 	}
 

@@ -7470,9 +7470,9 @@ func TestGenerateHostCert(t *testing.T) {
 }
 
 // newScopedTestServerForHost creates a self-cleaning `ServerWithRoles`, configured
-// for a given host
-func newScopedTestServerForHost(t *testing.T, srv *authtest.AuthServer, hostID, scope string, role types.SystemRole) *auth.ServerWithRoles {
-	authzContext := authz.ContextWithUser(t.Context(), authtest.TestScopedHost(srv.ClusterName, hostID, scope, role).I)
+// for a given host. One or more roles must be provided.
+func newScopedTestServerForHost(t *testing.T, srv *authtest.AuthServer, hostID, scope string, roles ...types.SystemRole) *auth.ServerWithRoles {
+	authzContext := authz.ContextWithUser(t.Context(), authtest.TestScopedHost(srv.ClusterName, hostID, scope, roles...).I)
 	ctxIdentity, err := srv.Authorizer.Authorize(authzContext)
 	require.NoError(t, err)
 
@@ -7532,23 +7532,35 @@ func TestGenerateHostCertsScoped(t *testing.T) {
 	require.Equal(t, scope, sshIdent.AgentScope)
 }
 
-// TestGenerateHostCertsAgentScopePin verifies that GenerateHostCerts produces the correct TLS
-// and SSH certificate identity fields depending on whether the AgentScopePin feature flag is set.
-//
-// When the flag is not set (legacy path): the TLS identity has Groups set to the role string and
-// AgentScope set; AgentScopePin is nil.
-//
-// When the flag is set (agent pin path): the TLS identity has Groups nil and AgentScopePin set
-// with the correct scope, system role, and additional system roles; AgentScope is empty.
-//
-// When AgentScope is empty even with the flag set, the legacy path is used.
+// TestGenerateHostCertsAgentScopePin verifies that GenerateHostCerts handles agent scope pins
+// correctly. As agent scope pins are still in development, this test currently covers the behavior
+// of the associated feature flag and verifies the old format is still the default behavior. This
+// test will be simplified once the agent scope pin feature is complete.
 func TestGenerateHostCertsAgentScopePin(t *testing.T) {
 	ctx := context.Background()
 
 	scope := "/aa/bb"
 	hostID := "testhost"
 
-	generateCerts := func(t *testing.T, role types.SystemRole, systemRoles types.SystemRoles) *proto.Certs {
+	type certIdents struct {
+		tls *tlsca.Identity
+		ssh *sshca.Identity
+	}
+
+	parseIdents := func(t *testing.T, certs *proto.Certs) certIdents {
+		t.Helper()
+		tlsCert, err := tlsca.ParseCertificatePEM(certs.TLS)
+		require.NoError(t, err)
+		tlsIdent, err := tlsca.FromSubject(tlsCert.Subject, tlsCert.NotAfter)
+		require.NoError(t, err)
+		sshCert, err := sshutils.ParseCertificate(certs.SSH)
+		require.NoError(t, err)
+		sshIdent, err := sshca.DecodeIdentity(sshCert)
+		require.NoError(t, err)
+		return certIdents{tls: tlsIdent, ssh: sshIdent}
+	}
+
+	generateCerts := func(t *testing.T, role types.SystemRole) certIdents {
 		t.Helper()
 		as, err := authtest.NewAuthServer(authtest.AuthServerConfig{Dir: t.TempDir()})
 		require.NoError(t, err)
@@ -7568,18 +7580,19 @@ func TestGenerateHostCertsAgentScopePin(t *testing.T) {
 			PublicSSHKey: sshPub,
 			HostID:       hostID,
 			Role:         role,
-			SystemRoles:  systemRoles,
 		})
 		require.NoError(t, err)
-		return certs
+		return parseIdents(t, certs)
 	}
 
-	generateInstanceCerts := func(t *testing.T, systemRoles types.SystemRoles) *proto.Certs {
+	generateInstanceCerts := func(t *testing.T, systemRoles types.SystemRoles) certIdents {
 		t.Helper()
 		as, err := authtest.NewAuthServer(authtest.AuthServerConfig{Dir: t.TempDir()})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, as.Close()) })
 
+		s := newScopedTestServerForHost(t, as, hostID, scope, systemRoles...)
+
 		_, sshPub, err := testauthority.GenerateKeyPair()
 		require.NoError(t, err)
 		tlsKey, err := cryptosuites.GenerateKeyWithAlgorithm(cryptosuites.ECDSAP256)
@@ -7587,100 +7600,77 @@ func TestGenerateHostCertsAgentScopePin(t *testing.T) {
 		tlsPubPEM, err := keys.MarshalPublicKey(tlsKey.Public())
 		require.NoError(t, err)
 
-		// Call GenerateHostCerts directly on the auth server (bypassing ServerWithRoles authz)
-		// since we are testing cert content rather than the authorization layer.
-		certs, err := as.AuthServer.GenerateHostCerts(ctx, auth.HostCertsParams{
-			Req: &proto.HostCertsRequest{
-				PublicTLSKey: tlsPubPEM,
-				PublicSSHKey: sshPub,
-				HostID:       hostID,
-				NodeName:     hostID,
-				Role:         types.RoleInstance,
-				SystemRoles:  systemRoles,
-			},
-			AgentScope: scope,
+		certs, err := s.GenerateHostCerts(ctx, &proto.HostCertsRequest{
+			PublicTLSKey: tlsPubPEM,
+			PublicSSHKey: sshPub,
+			HostID:       hostID,
+			Role:         types.RoleInstance,
+			SystemRoles:  systemRoles,
 		})
 		require.NoError(t, err)
-		return certs
+		return parseIdents(t, certs)
 	}
 
-	t.Run("legacy path no flag", func(t *testing.T) {
-		// No TELEPORT_UNSTABLE_AGENT_SCOPE_PIN set; should use legacy AgentScope encoding.
-		certs := generateCerts(t, types.RoleNode, nil)
-
-		tlsCert, err := tlsca.ParseCertificatePEM(certs.TLS)
-		require.NoError(t, err)
-		tlsIdent, err := tlsca.FromSubject(tlsCert.Subject, tlsCert.NotAfter)
-		require.NoError(t, err)
+	// verify that the legacy scoped agent cert format is still the one generated when
+	// the agent scope pin feature is not enabled
+	t.Run("legacy format", func(t *testing.T) {
+		idents := generateCerts(t, types.RoleNode)
 
 		// Legacy path: Groups contains the role, AgentScope is set, AgentScopePin is nil.
-		require.Contains(t, tlsIdent.Groups, types.RoleNode.String())
-		require.Equal(t, scope, tlsIdent.AgentScope)
-		require.Nil(t, tlsIdent.AgentScopePin)
+		require.Contains(t, idents.tls.Groups, types.RoleNode.String())
+		require.Equal(t, scope, idents.tls.AgentScope)
+		require.Nil(t, idents.tls.AgentScopePin)
 
 		// SSH cert: legacy AgentScope set, no pin.
-		sshCert, err := sshutils.ParseCertificate(certs.SSH)
-		require.NoError(t, err)
-		sshIdent, err := sshca.DecodeIdentity(sshCert)
-		require.NoError(t, err)
-		require.Equal(t, scope, sshIdent.AgentScope)
-		require.Nil(t, sshIdent.AgentScopePin)
+		require.Equal(t, scope, idents.ssh.AgentScope)
+		require.Nil(t, idents.ssh.AgentScopePin)
 	})
 
-	t.Run("agent pin path flag set", func(t *testing.T) {
+	// verify agent pin created correctly for service certs
+	t.Run("agent pin service cert", func(t *testing.T) {
 		t.Setenv("TELEPORT_UNSTABLE_AGENT_SCOPE_PIN", "yes")
 
-		certs := generateCerts(t, types.RoleNode, nil)
+		idents := generateCerts(t, types.RoleNode)
+		require.Empty(t, idents.tls.Groups)
+		require.Empty(t, idents.tls.AgentScope)
+		require.NotNil(t, idents.tls.AgentScopePin)
+		require.Equal(t, scope, idents.tls.AgentScopePin.GetScope())
+		require.Equal(t, types.RoleNode.String(), idents.tls.AgentScopePin.GetSystemRole())
 
-		tlsCert, err := tlsca.ParseCertificatePEM(certs.TLS)
-		require.NoError(t, err)
-		tlsIdent, err := tlsca.FromSubject(tlsCert.Subject, tlsCert.NotAfter)
-		require.NoError(t, err)
-
-		// Agent pin path: Groups is nil/empty, AgentScopePin is set, AgentScope is empty.
-		require.Empty(t, tlsIdent.Groups)
-		require.Empty(t, tlsIdent.AgentScope)
-		require.NotNil(t, tlsIdent.AgentScopePin)
-		require.Equal(t, scope, tlsIdent.AgentScopePin.GetScope())
-		require.Equal(t, types.RoleNode.String(), tlsIdent.AgentScopePin.GetSystemRole())
-
-		// SSH cert: AgentScopePin set, AgentScope still set (SSH legacy field preserved), pin scope matches.
-		sshCert, err := sshutils.ParseCertificate(certs.SSH)
-		require.NoError(t, err)
-		sshIdent, err := sshca.DecodeIdentity(sshCert)
-		require.NoError(t, err)
-		require.NotNil(t, sshIdent.AgentScopePin)
-		require.Equal(t, scope, sshIdent.AgentScopePin.GetScope())
-		require.Equal(t, types.RoleNode.String(), sshIdent.AgentScopePin.GetSystemRole())
+		require.NotNil(t, idents.ssh.AgentScopePin)
+		require.Equal(t, scope, idents.ssh.AgentScopePin.GetScope())
+		require.Equal(t, types.RoleNode.String(), idents.ssh.AgentScopePin.GetSystemRole())
 	})
 
-	t.Run("agent pin path instance cert additional system roles", func(t *testing.T) {
+	// verify agent pin created correctly for instance certs
+	t.Run("agent pin instance cert", func(t *testing.T) {
 		t.Setenv("TELEPORT_UNSTABLE_AGENT_SCOPE_PIN", "yes")
 
 		systemRoles := types.SystemRoles{types.RoleNode, types.RoleProxy}
-		certs := generateInstanceCerts(t, systemRoles)
+		idents := generateInstanceCerts(t, systemRoles)
 
-		tlsCert, err := tlsca.ParseCertificatePEM(certs.TLS)
-		require.NoError(t, err)
-		tlsIdent, err := tlsca.FromSubject(tlsCert.Subject, tlsCert.NotAfter)
-		require.NoError(t, err)
-
-		// Agent pin path for instance cert: Groups nil, AgentScopePin set with additional roles.
-		require.Empty(t, tlsIdent.Groups)
-		require.NotNil(t, tlsIdent.AgentScopePin)
-		require.Equal(t, scope, tlsIdent.AgentScopePin.GetScope())
-		require.Equal(t, types.RoleInstance.String(), tlsIdent.AgentScopePin.GetSystemRole())
-
-		additionalRoles := tlsIdent.AgentScopePin.GetAdditionalSystemRoles()
+		require.Empty(t, idents.tls.Groups)
+		require.NotNil(t, idents.tls.AgentScopePin)
+		require.Equal(t, scope, idents.tls.AgentScopePin.GetScope())
+		require.Equal(t, types.RoleInstance.String(), idents.tls.AgentScopePin.GetSystemRole())
+		tlsAdditional := idents.tls.AgentScopePin.GetAdditionalSystemRoles()
 		for _, role := range systemRoles {
-			require.Contains(t, additionalRoles, role.String())
+			require.Contains(t, tlsAdditional, role.String())
+		}
+
+		require.NotNil(t, idents.ssh.AgentScopePin)
+		require.Equal(t, scope, idents.ssh.AgentScopePin.GetScope())
+		require.Equal(t, types.RoleInstance.String(), idents.ssh.AgentScopePin.GetSystemRole())
+		sshAdditional := idents.ssh.AgentScopePin.GetAdditionalSystemRoles()
+		for _, role := range systemRoles {
+			require.Contains(t, sshAdditional, role.String())
 		}
 	})
 
-	t.Run("no scope flag set but no agent scope", func(t *testing.T) {
+	// verify that scope pins are not set for unscoped agents
+	t.Run("unscoped agent has no pin", func(t *testing.T) {
 		t.Setenv("TELEPORT_UNSTABLE_AGENT_SCOPE_PIN", "yes")
 
-		// With an empty AgentScope, the legacy path should be used even when the flag is set.
 		as, err := authtest.NewAuthServer(authtest.AuthServerConfig{Dir: t.TempDir()})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, as.Close()) })
@@ -7692,7 +7682,6 @@ func TestGenerateHostCertsAgentScopePin(t *testing.T) {
 		tlsPubPEM, err := keys.MarshalPublicKey(tlsKey.Public())
 		require.NoError(t, err)
 
-		// Call GenerateHostCerts directly on the auth server — testing cert content, not authz.
 		certs, err := as.AuthServer.GenerateHostCerts(ctx, auth.HostCertsParams{
 			Req: &proto.HostCertsRequest{
 				PublicTLSKey: tlsPubPEM,
@@ -7701,19 +7690,16 @@ func TestGenerateHostCertsAgentScopePin(t *testing.T) {
 				NodeName:     hostID,
 				Role:         types.RoleNode,
 			},
-			// AgentScope intentionally empty.
 		})
 		require.NoError(t, err)
 
-		tlsCert, err := tlsca.ParseCertificatePEM(certs.TLS)
-		require.NoError(t, err)
-		tlsIdent, err := tlsca.FromSubject(tlsCert.Subject, tlsCert.NotAfter)
-		require.NoError(t, err)
+		idents := parseIdents(t, certs)
+		require.Contains(t, idents.tls.Groups, types.RoleNode.String())
+		require.Empty(t, idents.tls.AgentScope)
+		require.Nil(t, idents.tls.AgentScopePin)
 
-		// No scope on the identity means legacy path: Groups is set, AgentScopePin is nil.
-		require.Contains(t, tlsIdent.Groups, types.RoleNode.String())
-		require.Empty(t, tlsIdent.AgentScope)
-		require.Nil(t, tlsIdent.AgentScopePin)
+		require.Empty(t, idents.ssh.AgentScope)
+		require.Nil(t, idents.ssh.AgentScopePin)
 	})
 }
 

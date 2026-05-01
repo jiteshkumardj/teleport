@@ -209,6 +209,10 @@ func (a *Middleware) GetUser(ctx context.Context, connState tls.ConnectionState)
 			}, nil
 		}
 
+		if identity.AgentScopePin != nil {
+			return nil, trace.AccessDenied("access denied: scoped agents cannot interact with remote clusters")
+		}
+
 		return RemoteUser{
 			ClusterName:      certClusterName,
 			Username:         identity.Username,
@@ -236,8 +240,8 @@ func (a *Middleware) GetUser(ctx context.Context, connState tls.ConnectionState)
 			Identity:              *identity,
 		}, nil
 	}
-	// a scoped agent cert has an AgentScopePin but no Groups (the Groups field is intentionally empty
-	// so that auth servers that don't understand AgentScopePin see no roles and deny access).
+
+	// if an agent scope pin is present, this is a scoped agent connecting to the cluster.
 	if identity.AgentScopePin != nil {
 		return ScopedBuiltinRole{
 			AgentScopePin: identity.AgentScopePin,
@@ -246,6 +250,7 @@ func (a *Middleware) GetUser(ctx context.Context, connState tls.ConnectionState)
 			Identity:      *identity,
 		}, nil
 	}
+
 	// otherwise assume that is a local role, no need to pass the roles
 	// as it will be fetched from the local database
 	return LocalUser{

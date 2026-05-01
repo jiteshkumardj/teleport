@@ -102,8 +102,8 @@ func TestScopedAccessCheckerContextAgentPin(t *testing.T) {
 		// Traits returns nil for agent pin identities.
 		require.Nil(t, checkerCtx.Traits(), "Traits should be nil for agent pin context")
 
-		// isAgentPin is true (tested indirectly: AgentScopePin returns the pin and ScopePin returns false).
-		require.True(t, checkerCtx.isAgentPin(), "isAgentPin should be true")
+		// isAgentScopePin is true (tested indirectly: AgentScopePin returns the pin and ScopePin returns false).
+		require.True(t, checkerCtx.isAgentScopePin(), "isAgentScopePin should be true")
 		require.False(t, checkerCtx.isUserScopePin(), "isUserScopePin should be false for agent pin context")
 	})
 
