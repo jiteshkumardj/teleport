@@ -661,7 +661,7 @@ func (t *TLSServer) getKubeClusterWithServiceLabels(name string) (*types.Kuberne
 			// This should only happen if there's a bug in scoped access checking for KubernetesCluster resources.
 			// The kube proxy should never have access to clusters from orthogonal scopes. We also block access
 			// to clusters in child scopes but this may be relaxed in the future.
-			return nil, trace.AccessDenied("kube forwarder found kube cluster from different scope, this is a bug")
+			return nil, trace.AccessDenied("kube forwarder found kube cluster from different scope")
 		}
 	}
 

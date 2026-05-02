@@ -116,7 +116,7 @@ type ForwarderConfig struct {
 	ClusterName string
 	// Keygen points to a key generator implementation
 	Keygen sshca.Authority
-	// Authz authenticates user
+	// ScopedAuthz authenticates user
 	ScopedAuthz authz.ScopedAuthorizer
 	// AuthClient is a auth server client.
 	AuthClient authclient.ClientI
@@ -853,15 +853,10 @@ func (f *Forwarder) setupContext(
 			// If the calling identity is not scoped but there are multiple kube servers present in different scopes
 			// (e.g. when running in Proxy mode) we won't be able to disambiguate between them. In that case, we
 			// should return an error suggesting that the user logs in with scoped credentials
-			var foundScope string
-			for i, ks := range kubeServers {
-				switch {
-				case i == 0:
-					foundScope = ks.GetScope()
-				case ks.GetScope() != foundScope:
-					return nil, trace.Wrap(errAmbiguousCluster)
-				}
+			if err := checkAmbiguousClusters(kubeServers); err != nil {
+				return nil, trace.Wrap(err)
 			}
+
 		}
 	}
 	isLocalKubernetesCluster := f.isLocalKubeCluster(isRemoteCluster, kubeCluster)
@@ -915,6 +910,21 @@ func (f *Forwarder) setupContext(
 		metaResource:             kubeResource,
 		isLocalKubernetesCluster: isLocalKubernetesCluster,
 	}, nil
+}
+
+// checkAmbiguousClusters accepts a list of kube servers that have already been filtered for a given cluster name
+// and determines if there is any ambiguity about which scope we should route to.
+func checkAmbiguousClusters(kubeServers []types.KubeServer) error {
+	var foundScope string
+	for i, ks := range kubeServers {
+		switch {
+		case i == 0:
+			foundScope = ks.GetScope()
+		case ks.GetScope() != foundScope:
+			return trace.Wrap(errAmbiguousCluster)
+		}
+	}
+	return nil
 }
 
 func (f *Forwarder) parseResourceFromRequest(req *http.Request, kubeClusterName string) (metaResource, error) {
