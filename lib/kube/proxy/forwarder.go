@@ -1037,7 +1037,8 @@ type kubeAccessDetails struct {
 	checker *services.ScopedAccessChecker
 }
 
-var errImplicitDeny = &trace.AccessDeniedError{Message: "no kube cluster found or no roles grant access"}
+var errNoMatchingCluster = &trace.AccessDeniedError{Message: "no matching kube cluster found"}
+var errImplicitDeny = &trace.AccessDeniedError{Message: "no roles grant access"}
 
 // getKubeAccessDetails returns the allowed kube groups/users names and the cluster labels for a local kube cluster.
 // It also returns the [*services.ScopedAccessChecker] that granted access to the returned details.
@@ -1048,7 +1049,8 @@ func (f *Forwarder) getKubeAccessDetails(
 ) (kubeAccessDetails, error) {
 	// track explicit denies so we can decide how to return once all available kube servers have been visited
 	var explicitDenies []error
-	var implicitDenyOrNotFound error = errImplicitDeny
+	// track the reason for an implicit deny so we can handle each case appropriately
+	var implicitDenyOrNotFound error = errNoMatchingCluster
 
 	// We don't want to append directly to matchers and don't want to clone matchers on every iteration when we
 	// append the label matcher. Instead we allocate a copy of the matchers with an extra slot reserved for adding the
@@ -1063,6 +1065,9 @@ func (f *Forwarder) getKubeAccessDetails(
 		c := s.GetCluster()
 		if c.GetName() != actx.kubeClusterName {
 			continue
+		}
+		if implicitDenyOrNotFound == errNoMatchingCluster {
+			implicitDenyOrNotFound = errImplicitDeny
 		}
 		if err := actx.CheckerContext.Decision(ctx, c.GetScope(), func(check *services.ScopedAccessChecker) error {
 			if err := check.Kube().CheckAccessToCluster(c, actx.accessState, matchers...); err != nil {
@@ -1129,10 +1134,10 @@ func (f *Forwarder) getKubeAccessDetails(
 	}
 
 	// If there are no explicit denials, we're left with three remaining cases:
-	// 1. There was no cluster found matching actx.kubeClusterName (implicit deny)
+	// 1. There was no cluster found matching actx.kubeClusterName (no matching cluster)
 	// 2. There were no access checkers granting access to the cluster (implicit deny)
 	// 3. An access checker that would have granted access returned no groups/users (not found)
-	// We can handle all three cases by returning implicitDenyOrNotFound
+	// The correct error for each case should already be assigned to implicitDenyOrNotFound
 	return kubeAccessDetails{}, trace.Wrap(implicitDenyOrNotFound)
 }
 
@@ -1213,32 +1218,25 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 		actx,
 		roleMatchers...,
 	)
+	if errors.Is(err, services.ErrTrustedDeviceRequired) {
+		return trace.Wrap(err)
+	}
+
+	// roles.CheckKubeGroupsAndUsers returns trace.NotFound if the user does
+	// does not have at least one configured kubernetes_users or kubernetes_groups.
+	if trace.IsNotFound(err) {
+		const errMsg = "Your user's Teleport role does not allow Kubernetes access." +
+			" Please ask cluster administrator to ensure your role has appropriate kubernetes_groups and kubernetes_users set."
+		return trace.NotFound("%s", errMsg)
+	}
+
 	if err != nil {
-		if errors.Is(err, services.ErrTrustedDeviceRequired) {
-			return trace.Wrap(err)
+		if actx.metaResource.resourceDefinition != nil {
+			return trace.AccessDenied("%s", notFoundMessage)
 		}
-
-		// roles.CheckKubeGroupsAndUsers returns trace.NotFound if the user does
-		// does not have at least one configured kubernetes_users or kubernetes_groups.
-		if trace.IsNotFound(err) {
-			const errMsg = "Your user's Teleport role does not allow Kubernetes access." +
-				" Please ask cluster administrator to ensure your role has appropriate kubernetes_groups and kubernetes_users set."
-			return trace.NotFound("%s", errMsg)
+		if !errors.Is(err, errNoMatchingCluster) {
+			return trace.AccessDenied("%s", accessDeniedMsg)
 		}
-
-		if errors.Is(err, errImplicitDeny) {
-			// we should only skip authZ for unscoped, proxy-based kube clusters
-			if actx.kubeClusterName == f.cfg.ClusterName {
-				if isScoped {
-					return trace.Wrap(services.ErrScopedIdentity, "scoped identities do not support kube clusters exposed directly from the Teleport Proxy Service, only clusters exposed by the Teleport Kubernetes Service are supported")
-				}
-				f.log.DebugContext(ctx, "Skipping authorization for proxy-based kubernetes cluster",
-					"auth_context", logutils.StringerAttr(actx),
-				)
-				return nil
-			}
-		}
-		return trace.AccessDenied("%s", notFoundMessage)
 	}
 
 	// fillDefaultKubePrincipalDetails fills the default details in order to keep
@@ -1250,22 +1248,23 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 	actx.kubeClusterLabels = kubeAccessDetails.clusterLabels
 	// cache the access checker for later decisions
 	actx.checker = kubeAccessDetails.checker
+	if actx.checker == nil && !isScoped {
+		// Checker could be nil if the request was implicitly denied, but this is a valid state for
+		// unscoped identities. We fall back to the unscoped context's checker in this case.
+		actx.checker = services.NewScopedAccessCheckerFromUnscoped(unscopedCtx.Checker)
+	}
 	actx.sessionTTL = actx.checker.AdjustSessionTTL(actx.sessionTTL)
 	actx.clientIdleTimeout, err = actx.checker.Kube().AdjustClientIdleTimeout(actx.clientIdleTimeout)
 	if err != nil {
 		return trace.Wrap(err)
 	}
 
-	// TODO(eriktate/scopes): scoped identities don't support resources or access requests, so we skip the
-	// rest of these checks for now.
-	if isScoped {
-		return nil
-	}
-
 	// If the user has active Access requests we need to validate that they allow
 	// the kubeResource.
 	// This is required because CheckAccess does not validate the subresource type.
-	if !actx.metaResource.isList {
+	// TODO(eriktate/scopes): scoped identities don't support resources or access requests, so we skip
+	// these checks for now.
+	if !isScoped && !actx.metaResource.isList {
 		if rbacResource := actx.metaResource.rbacResource(); rbacResource != nil && len(unscopedCtx.Checker.GetAllowedResourceAccessIDs()) > 0 {
 			// GetKubeResources returns the allowed and denied Kubernetes resources
 			// for the user. Since we have active access requests, the allowed
@@ -1281,7 +1280,25 @@ func (f *Forwarder) authorize(ctx context.Context, actx *authContext) error {
 		}
 	}
 
-	return nil
+	// if we were granted access to any kube users or groups, we can safely proceed
+	if len(actx.kubeUsers) > 0 || len(actx.kubeGroups) > 0 {
+		return nil
+	}
+
+	// If we were not granted access to any kube users or groups, we need to check if we should bypass auth for a
+	// proxy-based kube cluster. We should only skip authZ for unscoped identities connecting to proxy-based kube
+	// clusters.
+	if actx.kubeClusterName == f.cfg.ClusterName {
+		if isScoped {
+			return trace.Wrap(services.ErrScopedIdentity, "scoped identities do not support kube clusters exposed directly from the Teleport Proxy Service, only clusters exposed by the Teleport Kubernetes Service are supported")
+		}
+		f.log.DebugContext(ctx, "Skipping authorization for proxy-based kubernetes cluster",
+			"auth_context", logutils.StringerAttr(actx),
+		)
+		return nil
+	}
+
+	return trace.AccessDenied("%s", notFoundMessage)
 }
 
 // matchKubernetesResource checks if the Kubernetes Resource does not match any

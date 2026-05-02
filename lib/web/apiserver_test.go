@@ -7652,7 +7652,7 @@ func TestDiagnoseKubeConnection(t *testing.T) {
 					Type:    types.ConnectionDiagnosticTrace_RBAC_KUBE,
 					Status:  types.ConnectionDiagnosticTrace_FAILED,
 					Details: "You are not authorized to access this Kubernetes Cluster. Ensure your role grants access by adding it to the 'kubernetes_labels' property.",
-					Error:   "kubernetes cluster \"kube_cluster\" not found",
+					Error:   "[00] access denied",
 				},
 			},
 		},
